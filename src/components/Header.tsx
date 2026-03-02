@@ -1,131 +1,114 @@
 'use client';
 
-import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
-import { Zap, Settings, ChevronLeft, LayoutGrid } from 'lucide-react';
-import { useMissionControl } from '@/lib/store';
-import { format } from 'date-fns';
+import { LayoutDashboard, Plus } from 'lucide-react';
 import type { Workspace } from '@/lib/types';
 
 interface HeaderProps {
   workspace?: Workspace;
+  workspaceSlug?: string;
+  currentSection?: string;
+  viewMode?: 'board' | 'list';
+  onViewModeChange?: (mode: 'board' | 'list') => void;
+  onCreateTask?: () => void;
+  showArchivedDone?: boolean;
+  archivedDoneCount?: number;
+  doneCount?: number;
+  onToggleArchived?: () => void;
+  onArchiveDone?: () => void;
 }
 
-export function Header({ workspace }: HeaderProps) {
+export function Header({
+  workspace,
+  workspaceSlug,
+  currentSection = 'dashboard',
+  viewMode = 'board',
+  onViewModeChange,
+  onCreateTask,
+  showArchivedDone = false,
+  archivedDoneCount = 0,
+  doneCount = 0,
+  onToggleArchived,
+  onArchiveDone,
+}: HeaderProps) {
   const router = useRouter();
-  const { agents, tasks, isOnline } = useMissionControl();
-  const [currentTime, setCurrentTime] = useState(new Date());
-  const [activeSubAgents, setActiveSubAgents] = useState(0);
-
-  useEffect(() => {
-    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  // Load active sub-agent count
-  useEffect(() => {
-    const loadSubAgentCount = async () => {
-      try {
-        const res = await fetch('/api/openclaw/sessions?session_type=subagent&status=active');
-        if (res.ok) {
-          const sessions = await res.json();
-          setActiveSubAgents(sessions.length);
-        }
-      } catch (error) {
-        console.error('Failed to load sub-agent count:', error);
-      }
-    };
-
-    loadSubAgentCount();
-
-    // Poll every 30 seconds (reduced from 10s to reduce load)
-    const interval = setInterval(loadSubAgentCount, 30000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const workingAgents = agents.filter((a) => a.status === 'working').length;
-  const activeAgents = workingAgents + activeSubAgents;
-  const tasksInQueue = tasks.filter((t) => t.status !== 'done' && t.status !== 'review').length;
 
   return (
-    <header className="h-14 bg-mc-bg-secondary border-b border-mc-border flex items-center justify-between px-4">
-      {/* Left: Logo & Title */}
-      <div className="flex items-center gap-4">
-        <div className="flex items-center gap-2">
-          <Zap className="w-5 h-5 text-mc-accent-cyan" />
-          <span className="font-semibold text-mc-text uppercase tracking-wider text-sm">
-            Mission Control
-          </span>
+    <header className="border-b border-mc-border bg-mc-bg-secondary/95 backdrop-blur px-3 md:px-4 py-2">
+      <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+        <div>
+          <h1 className="text-lg md:text-2xl font-normal tracking-tight text-mc-text">
+            {workspace ? workspace.name : 'Mission Control App'}
+          </h1>
         </div>
 
-        {/* Workspace indicator or back to dashboard */}
-        {workspace ? (
-          <div className="flex items-center gap-2">
-            <Link
-              href="/"
-              className="flex items-center gap-1 text-mc-text-secondary hover:text-mc-accent transition-colors"
-            >
-              <ChevronLeft className="w-4 h-4" />
-              <LayoutGrid className="w-4 h-4" />
-            </Link>
-            <span className="text-mc-text-secondary">/</span>
-            <div className="flex items-center gap-2 px-3 py-1 bg-mc-bg-tertiary rounded">
-              <span className="text-lg">{workspace.icon}</span>
-              <span className="font-medium">{workspace.name}</span>
+        <div className="flex flex-wrap items-center gap-1.5 md:gap-2 self-start md:self-auto">
+          {currentSection === 'dashboard' && (
+            <div className="inline-flex rounded-lg border border-mc-border bg-mc-bg px-1 py-1">
+              <button
+                onClick={() => onViewModeChange?.('board')}
+                className={`rounded-md px-2 py-1 text-[10px] ${
+                  viewMode === 'board'
+                    ? 'bg-mc-accent text-white'
+                    : 'text-mc-text-secondary hover:text-mc-text'
+                }`}
+              >
+                Board
+              </button>
+              <button
+                onClick={() => onViewModeChange?.('list')}
+                className={`rounded-md px-2 py-1 text-[10px] ${
+                  viewMode === 'list'
+                    ? 'bg-mc-accent text-white'
+                    : 'text-mc-text-secondary hover:text-mc-text'
+                }`}
+              >
+                List
+              </button>
             </div>
-          </div>
-        ) : (
-          <Link
-            href="/"
-            className="flex items-center gap-2 px-3 py-1 bg-mc-bg-tertiary rounded hover:bg-mc-bg transition-colors"
-          >
-            <LayoutGrid className="w-4 h-4" />
-            <span className="text-sm">All Workspaces</span>
-          </Link>
-        )}
-      </div>
+          )}
 
-      {/* Center: Stats - only show in workspace view */}
-      {workspace && (
-        <div className="flex items-center gap-8">
-          <div className="text-center">
-            <div className="text-2xl font-bold text-mc-accent-cyan">{activeAgents}</div>
-            <div className="text-xs text-mc-text-secondary uppercase">Agents Active</div>
-          </div>
-          <div className="text-center">
-            <div className="text-2xl font-bold text-mc-accent-purple">{tasksInQueue}</div>
-            <div className="text-xs text-mc-text-secondary uppercase">Tasks in Queue</div>
-          </div>
-        </div>
-      )}
+          {workspaceSlug && currentSection !== 'dashboard' && (
+            <button
+              onClick={() => router.push(`/workspace/${workspaceSlug}/dashboard`)}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-mc-border bg-mc-bg px-2 text-[10px] text-mc-text-secondary hover:text-mc-text"
+              title="Go to dashboard"
+            >
+              <LayoutDashboard className="h-3.5 w-3.5" />
+              Dashboard
+            </button>
+          )}
 
-      {/* Right: Time & Status */}
-      <div className="flex items-center gap-4">
-        <span className="text-mc-text-secondary text-sm font-mono">
-          {format(currentTime, 'HH:mm:ss')}
-        </span>
-        <div
-          className={`flex items-center gap-2 px-3 py-1 rounded border text-sm font-medium ${
-            isOnline
-              ? 'bg-mc-accent-green/20 border-mc-accent-green text-mc-accent-green'
-              : 'bg-mc-accent-red/20 border-mc-accent-red text-mc-accent-red'
-          }`}
-        >
-          <span
-            className={`w-2 h-2 rounded-full ${
-              isOnline ? 'bg-mc-accent-green animate-pulse' : 'bg-mc-accent-red'
-            }`}
-          />
-          {isOnline ? 'ONLINE' : 'OFFLINE'}
+          {currentSection === 'dashboard' && (
+            <button
+              onClick={onCreateTask}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-mc-border bg-mc-accent text-white hover:brightness-95"
+              title="Create"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          )}
+
+          {currentSection === 'dashboard' && (
+            <>
+              <button
+                type="button"
+                onClick={onArchiveDone}
+                disabled={doneCount === 0}
+                className="inline-flex h-8 items-center rounded-lg border border-mc-border bg-mc-bg px-2 text-[10px] text-mc-text-secondary hover:text-mc-text disabled:opacity-40"
+              >
+                Archive ({doneCount})
+              </button>
+              <button
+                type="button"
+                onClick={onToggleArchived}
+                className="inline-flex h-8 items-center rounded-lg border border-mc-border bg-mc-bg px-2 text-[10px] text-mc-text-secondary hover:text-mc-text"
+              >
+                {showArchivedDone ? 'Hide archived' : `Archived (${archivedDoneCount})`}
+              </button>
+            </>
+          )}
         </div>
-        <button
-          onClick={() => router.push('/settings')}
-          className="p-2 hover:bg-mc-bg-tertiary rounded text-mc-text-secondary"
-          title="Settings"
-        >
-          <Settings className="w-5 h-5" />
-        </button>
       </div>
     </header>
   );

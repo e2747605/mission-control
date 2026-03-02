@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { Plus, ChevronRight, GripVertical } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Circle, ChevronLeft, ChevronRight, GripVertical } from 'lucide-react';
 import { useMissionControl } from '@/lib/store';
 import { triggerAutoDispatch, shouldTriggerAutoDispatch } from '@/lib/auto-dispatch';
 import type { Task, TaskStatus } from '@/lib/types';
@@ -10,26 +10,50 @@ import { formatDistanceToNow } from 'date-fns';
 
 interface MissionQueueProps {
   workspaceId?: string;
+  viewMode?: 'board' | 'list';
+  createTaskSignal?: number;
+  showArchivedDone?: boolean;
 }
 
-const COLUMNS: { id: TaskStatus; label: string; color: string }[] = [
-  { id: 'planning', label: '📋 PLANNING', color: 'border-t-mc-accent-purple' },
-  { id: 'inbox', label: 'INBOX', color: 'border-t-mc-accent-pink' },
-  { id: 'assigned', label: 'ASSIGNED', color: 'border-t-mc-accent-yellow' },
-  { id: 'in_progress', label: 'IN PROGRESS', color: 'border-t-mc-accent' },
-  { id: 'testing', label: 'TESTING', color: 'border-t-mc-accent-cyan' },
-  { id: 'review', label: 'REVIEW', color: 'border-t-mc-accent-purple' },
-  { id: 'done', label: 'DONE', color: 'border-t-mc-accent-green' },
+const COLUMNS: { id: TaskStatus; label: string; dot: string; countDot: string }[] = [
+  { id: 'planning', label: 'Planning', dot: 'text-fuchsia-500', countDot: 'bg-fuchsia-100 text-fuchsia-700' },
+  { id: 'inbox', label: 'Inbox', dot: 'text-slate-400', countDot: 'bg-slate-200 text-slate-700' },
+  { id: 'assigned', label: 'Assigned', dot: 'text-amber-500', countDot: 'bg-amber-100 text-amber-700' },
+  { id: 'in_progress', label: 'In Progress', dot: 'text-violet-500', countDot: 'bg-violet-100 text-violet-700' },
+  { id: 'testing', label: 'Testing', dot: 'text-cyan-500', countDot: 'bg-cyan-100 text-cyan-700' },
+  { id: 'review', label: 'Review', dot: 'text-indigo-500', countDot: 'bg-indigo-100 text-indigo-700' },
+  { id: 'done', label: 'Done', dot: 'text-emerald-500', countDot: 'bg-emerald-100 text-emerald-700' },
 ];
+const ARCHIVED_COLUMN: { id: TaskStatus; label: string; dot: string; countDot: string } = {
+  id: 'archived',
+  label: 'Archived',
+  dot: 'text-slate-500',
+  countDot: 'bg-slate-100 text-slate-700',
+};
 
-export function MissionQueue({ workspaceId }: MissionQueueProps) {
+export function MissionQueue({
+  workspaceId,
+  viewMode = 'board',
+  createTaskSignal = 0,
+  showArchivedDone = false,
+}: MissionQueueProps) {
   const { tasks, updateTaskStatus, addEvent } = useMissionControl();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [draggedTask, setDraggedTask] = useState<Task | null>(null);
+  const [expandedEmptyColumns, setExpandedEmptyColumns] = useState<TaskStatus[]>([]);
 
-  const getTasksByStatus = (status: TaskStatus) =>
-    tasks.filter((task) => task.status === status);
+  const getTasksByStatus = (status: TaskStatus) => tasks.filter((task) => task.status === status);
+  const boardColumns = showArchivedDone ? [...COLUMNS, ARCHIVED_COLUMN] : COLUMNS;
+  const sortedTasks = [...tasks].sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
+
+  useEffect(() => {
+    if (createTaskSignal > 0) {
+      setShowCreateModal(true);
+    }
+  }, [createTaskSignal]);
 
   const handleDragStart = (e: React.DragEvent, task: Task) => {
     setDraggedTask(task);
@@ -48,10 +72,8 @@ export function MissionQueue({ workspaceId }: MissionQueueProps) {
       return;
     }
 
-    // Optimistic update
     updateTaskStatus(draggedTask.id, targetStatus);
 
-    // Persist to API
     try {
       const res = await fetch(`/api/tasks/${draggedTask.id}`, {
         method: 'PATCH',
@@ -60,7 +82,6 @@ export function MissionQueue({ workspaceId }: MissionQueueProps) {
       });
 
       if (res.ok) {
-        // Add event
         addEvent({
           id: crypto.randomUUID(),
           type: targetStatus === 'done' ? 'task_completed' : 'task_status_changed',
@@ -69,93 +90,142 @@ export function MissionQueue({ workspaceId }: MissionQueueProps) {
           created_at: new Date().toISOString(),
         });
 
-        // Check if auto-dispatch should be triggered and execute it
         if (shouldTriggerAutoDispatch(draggedTask.status, targetStatus, draggedTask.assigned_agent_id)) {
           const result = await triggerAutoDispatch({
             taskId: draggedTask.id,
             taskTitle: draggedTask.title,
             agentId: draggedTask.assigned_agent_id,
             agentName: draggedTask.assigned_agent?.name || 'Unknown Agent',
-            workspaceId: draggedTask.workspace_id
+            workspaceId: draggedTask.workspace_id,
           });
 
           if (!result.success) {
             console.error('Auto-dispatch failed:', result.error);
-            // Optionally show error to user here if needed
           }
         }
       }
     } catch (error) {
       console.error('Failed to update task status:', error);
-      // Revert on error
       updateTaskStatus(draggedTask.id, draggedTask.status);
     }
 
     setDraggedTask(null);
   };
 
+  const toggleEmptyColumn = (status: TaskStatus) => {
+    setExpandedEmptyColumns((prev) =>
+      prev.includes(status) ? prev.filter((s) => s !== status) : [...prev, status]
+    );
+  };
+
   return (
-    <div className="flex-1 flex flex-col overflow-hidden">
-      {/* Header */}
-      <div className="p-3 border-b border-mc-border flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <ChevronRight className="w-4 h-4 text-mc-text-secondary" />
-          <span className="text-sm font-medium uppercase tracking-wider">Mission Queue</span>
+    <div className="flex-1 flex flex-col overflow-hidden bg-transparent">
+      {viewMode === 'board' ? (
+        <div className="flex-1 flex gap-2.5 px-3 md:px-4 py-2.5 overflow-x-auto">
+          {boardColumns.map((column) => {
+            const columnTasks = getTasksByStatus(column.id);
+            const isEmpty = columnTasks.length === 0;
+            const isCollapsed = isEmpty && !expandedEmptyColumns.includes(column.id);
+            return (
+              <section
+                key={column.id}
+                className={`${isCollapsed ? 'w-[58px] min-w-[58px]' : 'w-[236px] min-w-[236px]'} flex flex-col rounded-xl border border-mc-border bg-mc-bg-secondary transition-all`}
+                onDragOver={handleDragOver}
+                onDrop={(e) => handleDrop(e, column.id)}
+              >
+                {isCollapsed ? (
+                  <button
+                    type="button"
+                    onClick={() => toggleEmptyColumn(column.id)}
+                    className="h-full min-h-[180px] flex flex-col items-center justify-center gap-2 px-1 py-3 text-mc-text-secondary hover:text-mc-text"
+                    title={`Expand ${column.label}`}
+                  >
+                    <Circle className={`h-2.5 w-2.5 fill-current ${column.dot}`} />
+                    <span className="[writing-mode:vertical-rl] [transform:rotate(180deg)] text-[10px] tracking-wide uppercase">
+                      {column.label}
+                    </span>
+                    <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${column.countDot}`}>0</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <>
+                    <header className="flex items-center justify-between px-2.5 py-2 border-b border-mc-border">
+                      <h3 className="flex items-center gap-1.5 text-xs font-normal text-mc-text">
+                        <Circle className={`h-2.5 w-2.5 fill-current ${column.dot}`} />
+                        {column.label}
+                      </h3>
+                      <div className="flex items-center gap-1">
+                        <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-normal ${column.countDot}`}>
+                          {columnTasks.length}
+                        </span>
+                        {isEmpty && (
+                          <button
+                            type="button"
+                            onClick={() => toggleEmptyColumn(column.id)}
+                            className="inline-flex items-center justify-center rounded p-0.5 text-mc-text-secondary hover:text-mc-text"
+                            title={`Collapse ${column.label}`}
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </header>
+
+                    <div className="flex-1 overflow-y-auto p-2 space-y-2">
+                      {columnTasks.map((task) => (
+                        <TaskCard
+                          key={task.id}
+                          task={task}
+                          onDragStart={handleDragStart}
+                          onClick={() => setEditingTask(task)}
+                          isDragging={draggedTask?.id === task.id}
+                        />
+                      ))}
+                    </div>
+                  </>
+                )}
+              </section>
+            );
+          })}
         </div>
-        <button
-          onClick={() => setShowCreateModal(true)}
-          className="flex items-center gap-2 px-3 py-1.5 bg-mc-accent-pink text-mc-bg rounded text-sm font-medium hover:bg-mc-accent-pink/90"
-        >
-          <Plus className="w-4 h-4" />
-          New Task
-        </button>
-      </div>
-
-      {/* Kanban Columns */}
-      <div className="flex-1 flex gap-3 p-3 overflow-x-auto">
-        {COLUMNS.map((column) => {
-          const columnTasks = getTasksByStatus(column.id);
-          return (
-            <div
-              key={column.id}
-              className={`flex-1 min-w-[220px] max-w-[300px] flex flex-col bg-mc-bg rounded-lg border border-mc-border/50 border-t-2 ${column.color}`}
-              onDragOver={handleDragOver}
-              onDrop={(e) => handleDrop(e, column.id)}
-            >
-              {/* Column Header */}
-              <div className="p-2 border-b border-mc-border flex items-center justify-between">
-                <span className="text-xs font-medium uppercase text-mc-text-secondary">
-                  {column.label}
-                </span>
-                <span className="text-xs bg-mc-bg-tertiary px-2 py-0.5 rounded text-mc-text-secondary">
-                  {columnTasks.length}
-                </span>
-              </div>
-
-              {/* Tasks */}
-              <div className="flex-1 overflow-y-auto p-2 space-y-2">
-                {columnTasks.map((task) => (
-                  <TaskCard
-                    key={task.id}
-                    task={task}
-                    onDragStart={handleDragStart}
-                    onClick={() => setEditingTask(task)}
-                    isDragging={draggedTask?.id === task.id}
-                  />
-                ))}
-              </div>
+      ) : (
+        <div className="flex-1 overflow-auto px-4 md:px-5 py-3">
+            <div className="rounded-2xl border border-mc-border bg-mc-bg-secondary overflow-hidden">
+            <div className="grid grid-cols-[2fr_110px_150px_120px] gap-2.5 border-b border-mc-border px-3 py-2.5 text-[11px] font-normal uppercase tracking-wide text-mc-text-secondary">
+              <span>Task</span>
+              <span>Status</span>
+              <span>Assigned</span>
+              <span>Created</span>
             </div>
-          );
-        })}
-      </div>
+            <div className="divide-y divide-mc-border">
+              {sortedTasks
+                .filter((task) => showArchivedDone || task.status !== 'archived')
+                .map((task) => (
+                <button
+                  key={task.id}
+                  onClick={() => setEditingTask(task)}
+                  className="grid w-full grid-cols-[2fr_110px_150px_120px] gap-2.5 px-3 py-2.5 text-left hover:bg-mc-bg-tertiary"
+                >
+                  <span className="truncate text-[13px] font-normal text-mc-text">{task.title}</span>
+                  <span className="text-[11px] capitalize text-mc-text-secondary">{task.status.replace('_', ' ')}</span>
+                  <span className="truncate text-[11px] text-mc-text-secondary">
+                    {task.assigned_agent ? (task.assigned_agent as unknown as { name: string }).name : 'Unassigned'}
+                  </span>
+                  <span className="text-[11px] text-mc-text-secondary">
+                    {formatDistanceToNow(new Date(task.created_at), { addSuffix: true })}
+                  </span>
+                </button>
+              ))}
+              {sortedTasks.filter((task) => showArchivedDone || task.status !== 'archived').length === 0 && (
+                <div className="px-4 py-8 text-center text-sm text-mc-text-secondary">No tasks yet</div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
-      {/* Modals */}
-      {showCreateModal && (
-        <TaskModal onClose={() => setShowCreateModal(false)} workspaceId={workspaceId} />
-      )}
-      {editingTask && (
-        <TaskModal task={editingTask} onClose={() => setEditingTask(null)} workspaceId={workspaceId} />
-      )}
+      {showCreateModal && <TaskModal onClose={() => setShowCreateModal(false)} workspaceId={workspaceId} />}
+      {editingTask && <TaskModal task={editingTask} onClose={() => setEditingTask(null)} workspaceId={workspaceId} />}
     </div>
   );
 }
@@ -168,74 +238,34 @@ interface TaskCardProps {
 }
 
 function TaskCard({ task, onDragStart, onClick, isDragging }: TaskCardProps) {
-  const priorityStyles = {
-    low: 'text-mc-text-secondary',
-    normal: 'text-mc-accent',
-    high: 'text-mc-accent-yellow',
-    urgent: 'text-mc-accent-red',
-  };
-
-  const priorityDots = {
-    low: 'bg-mc-text-secondary/40',
-    normal: 'bg-mc-accent',
-    high: 'bg-mc-accent-yellow',
-    urgent: 'bg-mc-accent-red',
-  };
-
   const isPlanning = task.status === 'planning';
 
   return (
-    <div
+    <article
       draggable
       onDragStart={(e) => onDragStart(e, task)}
       onClick={onClick}
-      className={`group bg-mc-bg-secondary border rounded-lg cursor-pointer transition-all hover:shadow-lg hover:shadow-black/20 ${
-        isDragging ? 'opacity-50 scale-95' : ''
-      } ${isPlanning ? 'border-purple-500/40 hover:border-purple-500' : 'border-mc-border/50 hover:border-mc-accent/40'}`}
+      className={`group cursor-pointer rounded-lg border border-mc-border bg-white p-2.5 transition-all hover:shadow-sm ${
+        isDragging ? 'opacity-50 scale-[0.98]' : ''
+      } ${isPlanning ? 'ring-1 ring-fuchsia-300/70' : ''}`}
     >
-      {/* Drag handle bar */}
-      <div className="flex items-center justify-center py-1.5 border-b border-mc-border/30 opacity-0 group-hover:opacity-100 transition-opacity">
-        <GripVertical className="w-4 h-4 text-mc-text-secondary/50 cursor-grab" />
+      <div className="mb-2 flex items-start justify-between gap-2">
+        <h4 className="line-clamp-2 text-[12px] font-normal leading-snug text-mc-text">{task.title}</h4>
+        <GripVertical className="h-4 w-4 shrink-0 text-mc-text-secondary/60 opacity-0 transition-opacity group-hover:opacity-100" />
       </div>
 
-      {/* Card content */}
-      <div className="p-4">
-        {/* Title */}
-        <h4 className="text-sm font-medium leading-snug line-clamp-2 mb-3">
-          {task.title}
-        </h4>
-        
-        {/* Planning mode indicator */}
-        {isPlanning && (
-          <div className="flex items-center gap-2 mb-3 py-2 px-3 bg-purple-500/10 rounded-md border border-purple-500/20">
-            <div className="w-2 h-2 bg-purple-500 rounded-full animate-pulse flex-shrink-0" />
-            <span className="text-xs text-purple-400 font-medium">Continue planning</span>
-          </div>
-        )}
-
-        {/* Assigned agent */}
-        {task.assigned_agent && (
-          <div className="flex items-center gap-2 mb-3 py-1.5 px-2 bg-mc-bg-tertiary/50 rounded">
-            <span className="text-base">{(task.assigned_agent as unknown as { avatar_emoji: string }).avatar_emoji}</span>
-            <span className="text-xs text-mc-text-secondary truncate">
-              {(task.assigned_agent as unknown as { name: string }).name}
-            </span>
-          </div>
-        )}
-
-        {/* Footer: priority + timestamp */}
-        <div className="flex items-center justify-between pt-2 border-t border-mc-border/20">
-          <div className="flex items-center gap-1.5">
-            <div className={`w-1.5 h-1.5 rounded-full ${priorityDots[task.priority]}`} />
-            <span className={`text-xs capitalize ${priorityStyles[task.priority]}`}>
-              {task.priority}
-            </span>
-          </div>
-          <span className="text-[10px] text-mc-text-secondary/60">
-            {formatDistanceToNow(new Date(task.created_at), { addSuffix: true })}
-          </span>
+      {task.assigned_agent && (
+        <div className="mb-2 inline-flex items-center gap-1.5 rounded-md border border-mc-border bg-mc-bg-tertiary px-2 py-0.5 text-[11px] text-mc-text-secondary">
+          <span>{(task.assigned_agent as unknown as { avatar_emoji: string }).avatar_emoji}</span>
+          <span className="truncate">{(task.assigned_agent as unknown as { name: string }).name}</span>
         </div>
+      )}
+
+      <div className="mt-1.5 flex items-center justify-between text-[10px]">
+        <span className="text-mc-text-secondary">
+          {formatDistanceToNow(new Date(task.created_at), { addSuffix: true })}
+        </span>
       </div>
-    </div>
+    </article>
   );
 }

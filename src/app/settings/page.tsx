@@ -13,12 +13,34 @@ import { getConfig, updateConfig, resetConfig, type MissionControlConfig } from 
 export default function SettingsPage() {
   const router = useRouter();
   const [config, setConfig] = useState<MissionControlConfig | null>(null);
+  const [workspaceName, setWorkspaceName] = useState('');
+  const [workspaceId, setWorkspaceId] = useState('default');
+  const [backWorkspace, setBackWorkspace] = useState('default');
+  const [backSection, setBackSection] = useState('dashboard');
   const [isSaving, setIsSaving] = useState(false);
+  const [isSavingWorkspace, setIsSavingWorkspace] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const workspaceParam = params.get('workspace') || 'default';
+    const sectionParam = params.get('from') || 'dashboard';
+    setBackWorkspace(workspaceParam);
+    setBackSection(sectionParam);
     setConfig(getConfig());
+    const loadWorkspace = async () => {
+      try {
+        const res = await fetch(`/api/workspaces/${workspaceParam}`);
+        if (!res.ok) return;
+        const ws = await res.json();
+        setWorkspaceId(ws.id);
+        setWorkspaceName(ws.name || '');
+      } catch {
+        // Best effort only for settings.
+      }
+    };
+    loadWorkspace();
   }, []);
 
   const handleSave = async () => {
@@ -61,6 +83,8 @@ export default function SettingsPage() {
     );
   }
 
+  const backPath = `/workspace/${encodeURIComponent(backWorkspace)}/${encodeURIComponent(backSection)}`;
+
   return (
     <div className="min-h-screen bg-mc-bg">
       {/* Header */}
@@ -68,7 +92,7 @@ export default function SettingsPage() {
         <div className="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <button
-              onClick={() => router.push('/')}
+              onClick={() => router.push(backPath)}
               className="p-2 hover:bg-mc-bg-tertiary rounded text-mc-text-secondary"
               title="Back to Mission Control"
             >
@@ -114,7 +138,51 @@ export default function SettingsPage() {
           </div>
         )}
 
-        {/* Workspace Paths */}
+      {/* Workspace Paths */}
+      <section className="mb-8 p-6 bg-mc-bg-secondary border border-mc-border rounded-lg">
+          <div className="flex items-center gap-2 mb-4">
+            <Home className="w-5 h-5 text-mc-accent" />
+            <h2 className="text-xl font-semibold text-mc-text">Workspace Settings</h2>
+          </div>
+          <p className="text-sm text-mc-text-secondary mb-4">
+            Update the workspace name shown in Mission Control.
+          </p>
+          <div className="space-y-3">
+            <input
+              type="text"
+              value={workspaceName}
+              onChange={(e) => setWorkspaceName(e.target.value)}
+              className="w-full px-4 py-2 bg-mc-bg border border-mc-border rounded text-mc-text focus:border-mc-accent focus:outline-none"
+              placeholder="Workspace name"
+            />
+            <button
+              onClick={async () => {
+                if (!workspaceName.trim()) return;
+                setIsSavingWorkspace(true);
+                try {
+                  const res = await fetch(`/api/workspaces/${workspaceId}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: workspaceName.trim() }),
+                  });
+                  if (!res.ok) throw new Error('Failed to save workspace name');
+                  setSaveSuccess(true);
+                  setTimeout(() => setSaveSuccess(false), 3000);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Failed to save workspace');
+                } finally {
+                  setIsSavingWorkspace(false);
+                }
+              }}
+              disabled={isSavingWorkspace || workspaceName.trim().length === 0}
+              className="px-4 py-2 bg-mc-accent text-mc-bg rounded hover:bg-mc-accent/90 disabled:opacity-50"
+            >
+              {isSavingWorkspace ? 'Saving...' : 'Save Workspace Name'}
+            </button>
+          </div>
+        </section>
+
+      {/* Workspace Paths */}
         <section className="mb-8 p-6 bg-mc-bg-secondary border border-mc-border rounded-lg">
           <div className="flex items-center gap-2 mb-4">
             <FolderOpen className="w-5 h-5 text-mc-accent" />

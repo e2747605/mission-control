@@ -1,107 +1,72 @@
 'use client';
 
-import { useState } from 'react';
-import { ChevronRight, ChevronLeft, Clock } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ChevronRight, ChevronLeft } from 'lucide-react';
 import { useMissionControl } from '@/lib/store';
 import type { Event } from '@/lib/types';
-import { formatDistanceToNow } from 'date-fns';
+import { formatDateTime24, formatTime24 } from '@/lib/time';
 
 type FeedFilter = 'all' | 'tasks' | 'agents';
 
-export function LiveFeed() {
+interface LiveFeedProps {
+  defaultMinimized?: boolean;
+  fullWidth?: boolean;
+}
+
+export function LiveFeed({ defaultMinimized = true, fullWidth = false }: LiveFeedProps) {
   const { events } = useMissionControl();
   const [filter, setFilter] = useState<FeedFilter>('all');
-  const [isMinimized, setIsMinimized] = useState(false);
+  const [isMinimized, setIsMinimized] = useState(defaultMinimized);
 
-  const toggleMinimize = () => setIsMinimized(!isMinimized);
+  useEffect(() => {
+    setIsMinimized(fullWidth ? false : defaultMinimized);
+  }, [defaultMinimized, fullWidth]);
 
   const filteredEvents = events.filter((event) => {
     if (filter === 'all') return true;
-    if (filter === 'tasks')
-      return ['task_created', 'task_assigned', 'task_status_changed', 'task_completed'].includes(
-        event.type
-      );
-    if (filter === 'agents')
+    if (filter === 'tasks') {
+      return ['task_created', 'task_assigned', 'task_status_changed', 'task_completed'].includes(event.type);
+    }
+    if (filter === 'agents') {
       return ['agent_joined', 'agent_status_changed', 'message_sent'].includes(event.type);
+    }
     return true;
   });
-
-  const getEventIcon = (type: string) => {
-    switch (type) {
-      case 'task_created':
-        return '📋';
-      case 'task_assigned':
-        return '👤';
-      case 'task_status_changed':
-        return '🔄';
-      case 'task_completed':
-        return '✅';
-      case 'message_sent':
-        return '💬';
-      case 'agent_joined':
-        return '🎉';
-      case 'agent_status_changed':
-        return '🔔';
-      case 'system':
-        return '⚙️';
-      default:
-        return '📌';
-    }
-  };
-
-  const getEventColor = (type: string) => {
-    switch (type) {
-      case 'task_completed':
-        return 'text-mc-accent-green';
-      case 'task_created':
-        return 'text-mc-accent-pink';
-      case 'task_assigned':
-        return 'text-mc-accent-yellow';
-      case 'message_sent':
-        return 'text-mc-accent';
-      case 'agent_joined':
-        return 'text-mc-accent-cyan';
-      default:
-        return 'text-mc-text-secondary';
-    }
-  };
+  const todayEvents = filteredEvents.filter(
+    (event) => new Date(event.created_at).toDateString() === new Date().toDateString()
+  );
+  const earlierEvents = filteredEvents.filter(
+    (event) => new Date(event.created_at).toDateString() !== new Date().toDateString()
+  );
 
   return (
     <aside
-      className={`bg-mc-bg-secondary border-l border-mc-border flex flex-col transition-all duration-300 ease-in-out ${
-        isMinimized ? 'w-12' : 'w-80'
+      className={`${fullWidth ? 'h-full rounded-xl border border-mc-border' : 'border-l'} border-mc-border bg-mc-bg-secondary flex flex-col transition-all duration-300 ${
+        fullWidth ? 'w-full' : isMinimized ? 'w-12' : 'w-[272px]'
       }`}
     >
-      {/* Header */}
       <div className="p-3 border-b border-mc-border">
         <div className="flex items-center">
-          <button
-            onClick={toggleMinimize}
-            className="p-1 rounded hover:bg-mc-bg-tertiary text-mc-text-secondary hover:text-mc-text transition-colors"
-            aria-label={isMinimized ? 'Expand feed' : 'Minimize feed'}
-          >
-            {isMinimized ? (
-              <ChevronLeft className="w-4 h-4" />
-            ) : (
-              <ChevronRight className="w-4 h-4" />
-            )}
-          </button>
-          {!isMinimized && (
-            <span className="text-sm font-medium uppercase tracking-wider">Live Feed</span>
+          {!fullWidth && (
+            <button
+              onClick={() => setIsMinimized((v) => !v)}
+              className="p-1 rounded-lg hover:bg-mc-bg-tertiary text-mc-text-secondary"
+              aria-label={isMinimized ? 'Expand feed' : 'Minimize feed'}
+            >
+              {isMinimized ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+            </button>
           )}
+          {!isMinimized && <span className="ml-2 text-xs font-normal tracking-wide text-mc-text">LIVE FEED</span>}
         </div>
 
-        {/* Filter Tabs */}
         {!isMinimized && (
-          <div className="flex gap-1 mt-3">
+          <div className="mt-3 inline-flex rounded-xl border border-mc-border bg-mc-bg-tertiary p-1">
             {(['all', 'tasks', 'agents'] as FeedFilter[]).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setFilter(tab)}
-                className={`px-3 py-1 text-xs rounded uppercase ${
-                  filter === tab
-                    ? 'bg-mc-accent text-mc-bg font-medium'
-                    : 'text-mc-text-secondary hover:bg-mc-bg-tertiary'
+                className={`rounded-lg px-3 py-1 text-xs font-normal capitalize ${
+                  filter === tab ? 'bg-white text-mc-text shadow-sm' : 'text-mc-text-secondary'
                 }`}
               >
                 {tab}
@@ -111,21 +76,40 @@ export function LiveFeed() {
         )}
       </div>
 
-      {/* Events List */}
       {!isMinimized && (
-        <div className="flex-1 overflow-y-auto p-2 space-y-1">
+        <div className={`flex-1 overflow-y-auto px-3 py-3 ${fullWidth ? 'max-w-[760px] w-full mx-auto' : ''}`}>
           {filteredEvents.length === 0 ? (
-            <div className="text-center py-8 text-mc-text-secondary text-sm">
+            <div className="rounded-lg border border-dashed border-mc-border bg-mc-bg-tertiary p-5 text-left text-xs text-mc-text-secondary">
               No events yet
             </div>
           ) : (
-            filteredEvents.map((event) => (
-              <EventItem key={event.id} event={event} />
-            ))
+            <div className="space-y-5">
+              <FeedSection label="Today" events={todayEvents} />
+              <FeedSection label="Earlier" events={earlierEvents} />
+            </div>
           )}
         </div>
       )}
     </aside>
+  );
+}
+
+function FeedSection({ label, events }: { label: string; events: Event[] }) {
+  if (events.length === 0) return null;
+
+  return (
+    <section>
+      <div className="mb-2">
+        <p className="text-[10px] uppercase tracking-[0.18em] text-mc-text-secondary">
+          {label}
+        </p>
+      </div>
+      <div className="space-y-0.5">
+        {events.map((event) => (
+          <EventItem key={event.id} event={event} />
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -153,28 +137,17 @@ function EventItem({ event }: { event: Event }) {
     }
   };
 
-  const isTaskEvent = ['task_created', 'task_assigned', 'task_completed'].includes(event.type);
-  const isHighlight = event.type === 'task_created' || event.type === 'task_completed';
-
   return (
-    <div
-      className={`p-2 rounded border-l-2 animate-slide-in ${
-        isHighlight
-          ? 'bg-mc-bg-tertiary border-mc-accent-pink'
-          : 'bg-transparent border-transparent hover:bg-mc-bg-tertiary'
-      }`}
-    >
-      <div className="flex items-start gap-2">
-        <span className="text-sm">{getEventIcon(event.type)}</span>
-        <div className="flex-1 min-w-0">
-          <p className={`text-sm ${isTaskEvent ? 'text-mc-accent-pink' : 'text-mc-text'}`}>
-            {event.message}
-          </p>
-          <div className="flex items-center gap-1 mt-1 text-xs text-mc-text-secondary">
-            <Clock className="w-3 h-3" />
-            {formatDistanceToNow(new Date(event.created_at), { addSuffix: true })}
-          </div>
-        </div>
+    <div className="grid grid-cols-[44px_18px_minmax(0,1fr)] items-start gap-2 border-l border-mc-border/70 pl-3 py-1.5">
+      <span className="pt-0.5 text-[11px] tabular-nums text-mc-text-secondary">
+        {formatTime24(event.created_at)}
+      </span>
+      <span className="pt-0.5 text-[12px] leading-none">{getEventIcon(event.type)}</span>
+      <div className="min-w-0">
+        <p className="text-[12px] leading-5 text-mc-text">{event.message}</p>
+        <p className="mt-0.5 text-[10px] text-mc-text-secondary">
+          {formatDateTime24(event.created_at)}
+        </p>
       </div>
     </div>
   );

@@ -63,20 +63,29 @@ export async function PATCH(
     const values: unknown[] = [];
     const now = new Date().toISOString();
 
-    // Workflow enforcement for agent-initiated approvals
-    // If an agent is trying to move review→done, they must be a master agent
-    // User-initiated moves (no agent ID) are allowed
-    if (validatedData.status === 'done' && existing.status === 'review' && validatedData.updated_by_agent_id) {
-      const updatingAgent = queryOne<Agent>(
-        'SELECT is_master FROM agents WHERE id = ?',
-        [validatedData.updated_by_agent_id]
-      );
-
-      if (!updatingAgent || !updatingAgent.is_master) {
+    // Workflow enforcement:
+    // - Tasks can only move to done from review.
+    // - If an agent is trying to move review→done, it must be a master agent.
+    if (validatedData.status === 'done') {
+      if (existing.status !== 'review') {
         return NextResponse.json(
-          { error: 'Forbidden: only the master agent can approve tasks' },
-          { status: 403 }
+          { error: 'Invalid transition: tasks can only move to done from review' },
+          { status: 409 }
         );
+      }
+
+      if (validatedData.updated_by_agent_id) {
+        const updatingAgent = queryOne<Agent>(
+          'SELECT is_master FROM agents WHERE id = ?',
+          [validatedData.updated_by_agent_id]
+        );
+
+        if (!updatingAgent || !updatingAgent.is_master) {
+          return NextResponse.json(
+            { error: 'Forbidden: only the master agent can approve tasks' },
+            { status: 403 }
+          );
+        }
       }
     }
 
@@ -88,15 +97,6 @@ export async function PATCH(
       updates.push('description = ?');
       values.push(validatedData.description);
     }
-    if (validatedData.priority !== undefined) {
-      updates.push('priority = ?');
-      values.push(validatedData.priority);
-    }
-    if (validatedData.due_date !== undefined) {
-      updates.push('due_date = ?');
-      values.push(validatedData.due_date);
-    }
-
     // Track if we need to dispatch task
     let shouldDispatch = false;
 

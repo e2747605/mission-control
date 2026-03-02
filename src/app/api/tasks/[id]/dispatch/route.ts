@@ -3,7 +3,9 @@ import { v4 as uuidv4 } from 'uuid';
 import { queryOne, queryAll, run } from '@/lib/db';
 import { getOpenClawClient } from '@/lib/openclaw/client';
 import { broadcast } from '@/lib/events';
-import { getProjectsPath, getMissionControlUrl } from '@/lib/config';
+import { getProjectsPath } from '@/lib/config';
+import { getMessagesFromOpenClaw } from '@/lib/planning-utils';
+import { startTaskExecutionMonitor } from '@/lib/task-execution-monitor';
 import type { Task, Agent, OpenClawSession } from '@/lib/types';
 
 interface RouteParams {
@@ -50,31 +52,27 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: 'Assigned agent not found' }, { status: 404 });
     }
 
-    // Check if dispatching to the master agent while there are other orchestrators available
     if (agent.is_master) {
-      // Check for other master agents in the same workspace (excluding this one)
-      const otherOrchestrators = queryAll<{
+      const availableSpecialists = queryAll<{
         id: string;
         name: string;
         role: string;
       }>(
         `SELECT id, name, role
          FROM agents
-         WHERE is_master = 1
-         AND id != ?
+         WHERE is_master = 0
          AND workspace_id = ?
-         AND status != 'offline'`,
-        [agent.id, task.workspace_id]
+         AND status != 'offline'
+         ORDER BY name ASC`,
+        [task.workspace_id]
       );
 
-      if (otherOrchestrators.length > 0) {
-        return NextResponse.json({
-          success: false,
-          warning: 'Other orchestrators available',
-          message: `There ${otherOrchestrators.length === 1 ? 'is' : 'are'} ${otherOrchestrators.length} other orchestrator${otherOrchestrators.length === 1 ? '' : 's'} available in this workspace: ${otherOrchestrators.map(o => o.name).join(', ')}. Consider assigning this task to them instead.`,
-          otherOrchestrators,
-        }, { status: 409 }); // 409 Conflict - indicating there's an alternative
-      }
+      return NextResponse.json({
+        success: false,
+        error: 'Orchestrator execution is disabled',
+        message: `${agent.name} is configured as an orchestrator only. It must delegate this task to a specialist agent or sub-agent and cannot execute it directly.`,
+        available_specialists: availableSpecialists,
+      }, { status: 409 });
     }
 
     // Connect to OpenClaw Gateway
@@ -105,9 +103,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       const openclawSessionId = `mission-control-${agent.name.toLowerCase().replace(/\s+/g, '-')}`;
       
       run(
-        `INSERT INTO openclaw_sessions (id, agent_id, openclaw_session_id, channel, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [sessionId, agent.id, openclawSessionId, 'mission-control', 'active', now, now]
+        `INSERT INTO openclaw_sessions (id, agent_id, openclaw_session_id, channel, status, task_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [sessionId, agent.id, openclawSessionId, 'mission-control', 'active', task.id, now, now]
       );
 
       session = queryOne<OpenClawSession>(
@@ -130,41 +128,46 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    // Build task message for agent
-    const priorityEmoji = {
-      low: '🔵',
-      normal: '⚪',
-      high: '🟡',
-      urgent: '🔴'
-    }[task.priority] || '⚪';
+    run(
+      'UPDATE openclaw_sessions SET task_id = ?, status = ?, updated_at = ? WHERE id = ?',
+      [task.id, 'active', now, session.id]
+    );
 
     // Get project path for deliverables
     const projectsPath = getProjectsPath();
     const projectDir = task.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     const taskProjectDir = `${projectsPath}/${projectDir}`;
-    const missionControlUrl = getMissionControlUrl();
-
-    const taskMessage = `${priorityEmoji} **NEW TASK ASSIGNED**
+    const taskMessage = `**NEW TASK ASSIGNED**
 
 **Title:** ${task.title}
 ${task.description ? `**Description:** ${task.description}\n` : ''}
-**Priority:** ${task.priority.toUpperCase()}
-${task.due_date ? `**Due:** ${task.due_date}\n` : ''}
 **Task ID:** ${task.id}
 
 **OUTPUT DIRECTORY:** ${taskProjectDir}
 Create this directory and save all deliverables there.
 
-**IMPORTANT:** After completing work, you MUST call these APIs:
-1. Log activity: POST ${missionControlUrl}/api/tasks/${task.id}/activities
-   Body: {"activity_type": "completed", "message": "Description of what was done"}
-2. Register deliverable: POST ${missionControlUrl}/api/tasks/${task.id}/deliverables
-   Body: {"deliverable_type": "file", "title": "File name", "path": "${taskProjectDir}/filename.html"}
-3. Update status: PATCH ${missionControlUrl}/api/tasks/${task.id}
-   Body: {"status": "review"}
+**IMPORTANT COMPLETION CONTRACT:**
+When you finish, your FINAL reply must be valid JSON only (or a single \`\`\`json\`\`\` block) with this shape:
+{
+  "status": "completed" | "needs_review" | "failed",
+  "summary": "brief factual summary",
+  "activity_message": "what you did",
+  "deliverables": [
+    {
+      "type": "file" | "url" | "artifact",
+      "title": "deliverable title",
+      "path": "${taskProjectDir}/filename.ext",
+      "description": "optional description"
+    }
+  ],
+  "blockers": []
+}
 
-When complete, reply with:
-\`TASK_COMPLETE: [brief summary of what you did]\`
+Rules:
+- Do not claim success if a tool failed.
+- If the task is blocked or incomplete, use "needs_review" or "failed" and explain the blocker.
+- If you created no files, still include at least one artifact deliverable summarizing the result.
+- Do not rely on calling Mission Control APIs yourself; the system will capture your final JSON and update the task.
 
 If you need help or clarification, ask the orchestrator.`;
 
@@ -173,6 +176,7 @@ If you need help or clarification, ask the orchestrator.`;
       // Use sessionKey for routing to the agent's session
       // Format: agent:main:{openclaw_session_id}
       const sessionKey = `agent:main:${session.openclaw_session_id}`;
+      const existingMessages = await getMessagesFromOpenClaw(sessionKey);
       await client.call('chat.send', {
         sessionKey,
         message: taskMessage,
@@ -193,6 +197,14 @@ If you need help or clarification, ask the orchestrator.`;
           payload: updatedTask,
         });
       }
+
+      void startTaskExecutionMonitor({
+        taskId: task.id,
+        agentId: agent.id,
+        sessionKey,
+        openclawSessionId: session.openclaw_session_id,
+        baselineAssistantCount: existingMessages.length,
+      });
 
       // Update agent status to working
       run(

@@ -9,6 +9,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { FileText, Link as LinkIcon, Package, ExternalLink, Eye } from 'lucide-react';
 import { debug } from '@/lib/debug';
 import type { TaskDeliverable } from '@/lib/types';
+import { formatDateTime24 } from '@/lib/time';
 
 interface DeliverablesListProps {
   taskId: string;
@@ -99,16 +100,6 @@ export function DeliverablesList({ taskId }: DeliverablesListProps) {
       debug.file('Opening preview', { path: deliverable.path });
       window.open(`/api/files/preview?path=${encodeURIComponent(deliverable.path)}`, '_blank');
     }
-  };
-
-  const formatTimestamp = (timestamp: string) => {
-    const date = new Date(timestamp);
-    return date.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-    });
   };
 
   if (loading) {
@@ -210,7 +201,7 @@ export function DeliverablesList({ taskId }: DeliverablesListProps) {
             <div className="flex items-center gap-4 mt-2 text-xs text-mc-text-secondary">
               <span className="capitalize">{deliverable.deliverable_type}</span>
               <span>•</span>
-              <span>{formatTimestamp(deliverable.created_at)}</span>
+              <span>{formatDateTime24(deliverable.created_at)}</span>
             </div>
           </div>
         </div>

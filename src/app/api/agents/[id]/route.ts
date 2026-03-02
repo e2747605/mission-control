@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuidv4 } from 'uuid';
 import { queryOne, run } from '@/lib/db';
+import { readAgentMd, writeAgentMd } from '@/lib/openclaw/agent-md-sync';
 import type { Agent, UpdateAgentRequest } from '@/lib/types';
 
 // GET /api/agents/[id] - Get a single agent
@@ -16,7 +17,23 @@ export async function GET(
       return NextResponse.json({ error: 'Agent not found' }, { status: 404 });
     }
 
-    return NextResponse.json(agent);
+    const syncMd = request.nextUrl.searchParams.get('sync_md') !== 'false';
+    if (!syncMd) {
+      return NextResponse.json(agent);
+    }
+
+    try {
+      const { fields } = await readAgentMd({
+        name: agent.name,
+        gateway_agent_id: agent.gateway_agent_id,
+      });
+
+      const merged = { ...agent, ...fields };
+      return NextResponse.json(merged);
+    } catch (error) {
+      console.error('Failed to sync agent md from OpenClaw files:', error);
+      return NextResponse.json(agent);
+    }
   } catch (error) {
     console.error('Failed to fetch agent:', error);
     return NextResponse.json({ error: 'Failed to fetch agent' }, { status: 500 });
@@ -100,6 +117,25 @@ export async function PATCH(
     run(`UPDATE agents SET ${updates.join(', ')} WHERE id = ?`, values);
 
     const agent = queryOne<Agent>('SELECT * FROM agents WHERE id = ?', [id]);
+
+    if (agent) {
+      try {
+        await writeAgentMd(
+          {
+            name: agent.name,
+            gateway_agent_id: agent.gateway_agent_id,
+          },
+          {
+            soul_md: body.soul_md,
+            user_md: body.user_md,
+            agents_md: body.agents_md,
+          }
+        );
+      } catch (syncError) {
+        console.error('Failed to sync md files to OpenClaw workspace:', syncError);
+      }
+    }
+
     return NextResponse.json(agent);
   } catch (error) {
     console.error('Failed to update agent:', error);

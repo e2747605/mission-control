@@ -7,6 +7,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { Bot, CheckCircle, Circle, XCircle, Trash2, Check } from 'lucide-react';
+import { formatDateTime24 } from '@/lib/time';
 
 interface SessionWithAgent {
   id: string;
@@ -78,16 +79,6 @@ export function SessionsList({ taskId }: SessionsListProps) {
     } else {
       return `${seconds}s`;
     }
-  };
-
-  const formatTimestamp = (timestamp: string) => {
-    const date = new Date(timestamp);
-    return date.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-    });
   };
 
   const handleMarkComplete = async (sessionId: string) => {
@@ -179,7 +170,7 @@ export function SessionsList({ taskId }: SessionsListProps) {
                 Duration: {formatDuration(session.created_at, session.ended_at)}
               </span>
               <span>•</span>
-              <span>Started {formatTimestamp(session.created_at)}</span>
+              <span>Started {formatDateTime24(session.created_at)}</span>
             </div>
 
             {/* Channel */}

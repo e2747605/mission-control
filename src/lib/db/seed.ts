@@ -156,10 +156,10 @@ async function seed() {
 
   // Create some example tasks
   const tasks = [
-    { title: 'Set up development environment', status: 'done', priority: 'high' },
-    { title: 'Create project documentation', status: 'in_progress', priority: 'normal' },
-    { title: 'Research competitor features', status: 'assigned', priority: 'normal' },
-    { title: 'Design new dashboard layout', status: 'inbox', priority: 'low' },
+    { title: 'Set up development environment', status: 'done' },
+    { title: 'Create project documentation', status: 'in_progress' },
+    { title: 'Research competitor features', status: 'assigned' },
+    { title: 'Design new dashboard layout', status: 'inbox' },
   ];
 
   for (let i = 0; i < tasks.length; i++) {
@@ -168,9 +168,9 @@ async function seed() {
     const assignedTo = task.status !== 'inbox' ? agentIds[i % agentIds.length] : null;
 
     db.prepare(
-      `INSERT INTO tasks (id, title, status, priority, assigned_agent_id, created_by_agent_id, business_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(taskId, task.title, task.status, task.priority, assignedTo, orchestratorId, businessId, now, now);
+      `INSERT INTO tasks (id, title, status, assigned_agent_id, created_by_agent_id, business_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(taskId, task.title, task.status, assignedTo, orchestratorId, businessId, now, now);
   }
 
   // Create initial events

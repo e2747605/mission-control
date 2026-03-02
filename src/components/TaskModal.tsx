@@ -9,7 +9,7 @@ import { DeliverablesList } from './DeliverablesList';
 import { SessionsList } from './SessionsList';
 import { PlanningTab } from './PlanningTab';
 import { AgentModal } from './AgentModal';
-import type { Task, TaskPriority, TaskStatus } from '@/lib/types';
+import type { Task, TaskStatus } from '@/lib/types';
 
 type TabType = 'overview' | 'planning' | 'activity' | 'deliverables' | 'sessions';
 
@@ -35,10 +35,8 @@ export function TaskModal({ task, onClose, workspaceId }: TaskModalProps) {
   const [form, setForm] = useState({
     title: task?.title || '',
     description: task?.description || '',
-    priority: task?.priority || 'normal' as TaskPriority,
     status: task?.status || 'inbox' as TaskStatus,
     assigned_agent_id: task?.assigned_agent_id || '',
-    due_date: task?.due_date || '',
   });
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -54,7 +52,6 @@ export function TaskModal({ task, onClose, workspaceId }: TaskModalProps) {
         // If planning mode is enabled for new tasks, override status to 'planning'
         status: (!task && usePlanningMode) ? 'planning' : form.status,
         assigned_agent_id: form.assigned_agent_id || null,
-        due_date: form.due_date || null,
         workspace_id: workspaceId || task?.workspace_id || 'default',
       };
 
@@ -142,8 +139,6 @@ export function TaskModal({ task, onClose, workspaceId }: TaskModalProps) {
   };
 
   const statuses: TaskStatus[] = ['planning', 'inbox', 'assigned', 'in_progress', 'testing', 'review', 'done'];
-  const priorities: TaskPriority[] = ['low', 'normal', 'high', 'urgent'];
-
   const tabs = [
     { id: 'overview' as TabType, label: 'Overview', icon: null },
     { id: 'planning' as TabType, label: 'Planning', icon: <ClipboardList className="w-4 h-4" /> },
@@ -153,11 +148,11 @@ export function TaskModal({ task, onClose, workspaceId }: TaskModalProps) {
   ];
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-mc-bg-secondary border border-mc-border rounded-lg w-full max-w-2xl max-h-[90vh] flex flex-col">
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-3">
+      <div className="bg-mc-bg-secondary border border-mc-border rounded-lg w-full max-w-xl max-h-[78vh] flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-mc-border flex-shrink-0">
-          <h2 className="text-lg font-semibold">
+        <div className="flex items-center justify-between p-3 border-b border-mc-border flex-shrink-0">
+          <h2 className="text-sm font-normal">
             {task ? task.title : 'Create New Task'}
           </h2>
           <button
@@ -175,11 +170,11 @@ export function TaskModal({ task, onClose, workspaceId }: TaskModalProps) {
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2 px-4 py-3 text-sm font-medium transition-colors ${
-                  activeTab === tab.id
-                    ? 'text-mc-accent border-b-2 border-mc-accent'
-                    : 'text-mc-text-secondary hover:text-mc-text'
-                }`}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-normal transition-colors ${
+                activeTab === tab.id
+                  ? 'text-mc-accent border-b-2 border-mc-accent'
+                  : 'text-mc-text-secondary hover:text-mc-text'
+              }`}
               >
                 {tab.icon}
                 {tab.label}
@@ -189,38 +184,38 @@ export function TaskModal({ task, onClose, workspaceId }: TaskModalProps) {
         )}
 
         {/* Content Area */}
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="flex-1 overflow-y-auto p-3">
           {/* Overview Tab */}
           {activeTab === 'overview' && (
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-3">
           {/* Title */}
           <div>
-            <label className="block text-sm font-medium mb-1">Title</label>
+            <label className="block text-[11px] font-normal mb-1">Title</label>
             <input
               type="text"
               value={form.title}
               onChange={(e) => setForm({ ...form, title: e.target.value })}
               required
-              className="w-full bg-mc-bg border border-mc-border rounded px-3 py-2 text-sm focus:outline-none focus:border-mc-accent"
+              className="w-full bg-mc-bg border border-mc-border rounded px-2.5 py-1.5 text-[11px] focus:outline-none focus:border-mc-accent"
               placeholder="What needs to be done?"
             />
           </div>
 
           {/* Description */}
           <div>
-            <label className="block text-sm font-medium mb-1">Description</label>
+            <label className="block text-[11px] font-normal mb-1">Description</label>
             <textarea
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
-              rows={3}
-              className="w-full bg-mc-bg border border-mc-border rounded px-3 py-2 text-sm focus:outline-none focus:border-mc-accent resize-none"
+              rows={6}
+              className="w-full min-h-[140px] bg-mc-bg border border-mc-border rounded px-2.5 py-1.5 text-[11px] focus:outline-none focus:border-mc-accent resize-y"
               placeholder="Add details..."
             />
           </div>
 
           {/* Planning Mode Toggle - only for new tasks */}
           {!task && (
-            <div className="p-3 bg-mc-bg rounded-lg border border-mc-border">
+            <div className="p-2.5 bg-mc-bg rounded-lg border border-mc-border">
               <label className="flex items-start gap-3 cursor-pointer">
                 <input
                   type="checkbox"
@@ -229,11 +224,11 @@ export function TaskModal({ task, onClose, workspaceId }: TaskModalProps) {
                   className="w-4 h-4 mt-0.5 rounded border-mc-border"
                 />
                 <div>
-                  <span className="font-medium text-sm flex items-center gap-2">
+                  <span className="font-normal text-[11px] flex items-center gap-1.5">
                     <ClipboardList className="w-4 h-4 text-mc-accent" />
                     Enable Planning Mode
                   </span>
-                  <p className="text-xs text-mc-text-secondary mt-1">
+                  <p className="text-[10px] text-mc-text-secondary mt-1">
                     Best for complex projects that need detailed requirements. 
                     You&apos;ll answer a few questions to define scope, goals, and constraints 
                     before work begins. Skip this for quick, straightforward tasks.
@@ -243,14 +238,14 @@ export function TaskModal({ task, onClose, workspaceId }: TaskModalProps) {
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-3">
             {/* Status */}
             <div>
-              <label className="block text-sm font-medium mb-1">Status</label>
+              <label className="block text-[11px] font-normal mb-1">Status</label>
               <select
                 value={form.status}
                 onChange={(e) => setForm({ ...form, status: e.target.value as TaskStatus })}
-                className="w-full bg-mc-bg border border-mc-border rounded px-3 py-2 text-sm focus:outline-none focus:border-mc-accent"
+                className="w-full bg-mc-bg border border-mc-border rounded px-2.5 py-1.5 text-[11px] focus:outline-none focus:border-mc-accent"
               >
                 {statuses.map((s) => (
                   <option key={s} value={s}>
@@ -259,27 +254,11 @@ export function TaskModal({ task, onClose, workspaceId }: TaskModalProps) {
                 ))}
               </select>
             </div>
-
-            {/* Priority */}
-            <div>
-              <label className="block text-sm font-medium mb-1">Priority</label>
-              <select
-                value={form.priority}
-                onChange={(e) => setForm({ ...form, priority: e.target.value as TaskPriority })}
-                className="w-full bg-mc-bg border border-mc-border rounded px-3 py-2 text-sm focus:outline-none focus:border-mc-accent"
-              >
-                {priorities.map((p) => (
-                  <option key={p} value={p}>
-                    {p.toUpperCase()}
-                  </option>
-                ))}
-              </select>
-            </div>
           </div>
 
           {/* Assigned Agent */}
           <div>
-            <label className="block text-sm font-medium mb-1">Assign to</label>
+            <label className="block text-[11px] font-normal mb-1">Assign to</label>
             <select
               value={form.assigned_agent_id}
               onChange={(e) => {
@@ -289,7 +268,7 @@ export function TaskModal({ task, onClose, workspaceId }: TaskModalProps) {
                   setForm({ ...form, assigned_agent_id: e.target.value });
                 }
               }}
-              className="w-full bg-mc-bg border border-mc-border rounded px-3 py-2 text-sm focus:outline-none focus:border-mc-accent"
+              className="w-full bg-mc-bg border border-mc-border rounded px-2.5 py-1.5 text-[11px] focus:outline-none focus:border-mc-accent"
             >
               <option value="">Unassigned</option>
               {agents.map((agent) => (
@@ -303,16 +282,6 @@ export function TaskModal({ task, onClose, workspaceId }: TaskModalProps) {
             </select>
           </div>
 
-          {/* Due Date */}
-          <div>
-            <label className="block text-sm font-medium mb-1">Due Date</label>
-            <input
-              type="datetime-local"
-              value={form.due_date}
-              onChange={(e) => setForm({ ...form, due_date: e.target.value })}
-              className="w-full bg-mc-bg border border-mc-border rounded px-3 py-2 text-sm focus:outline-none focus:border-mc-accent"
-            />
-          </div>
             </form>
           )}
 
@@ -342,14 +311,14 @@ export function TaskModal({ task, onClose, workspaceId }: TaskModalProps) {
 
         {/* Footer - only show on overview tab */}
         {activeTab === 'overview' && (
-          <div className="flex items-center justify-between p-4 border-t border-mc-border flex-shrink-0">
+          <div className="flex items-center justify-between p-3 border-t border-mc-border flex-shrink-0">
             <div className="flex gap-2">
               {task && (
                 <>
                   <button
                     type="button"
                     onClick={handleDelete}
-                    className="flex items-center gap-2 px-3 py-2 text-mc-accent-red hover:bg-mc-accent-red/10 rounded text-sm"
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 text-mc-accent-red hover:bg-mc-accent-red/10 rounded text-[11px]"
                   >
                     <Trash2 className="w-4 h-4" />
                     Delete
@@ -361,14 +330,14 @@ export function TaskModal({ task, onClose, workspaceId }: TaskModalProps) {
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 text-sm text-mc-text-secondary hover:text-mc-text"
+                className="px-3 py-1.5 text-[11px] text-mc-text-secondary hover:text-mc-text"
               >
                 Cancel
               </button>
               <button
                 onClick={handleSubmit}
                 disabled={isSubmitting}
-                className="flex items-center gap-2 px-4 py-2 bg-mc-accent text-mc-bg rounded text-sm font-medium hover:bg-mc-accent/90 disabled:opacity-50"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-mc-accent text-mc-bg rounded text-[11px] font-normal hover:bg-mc-accent/90 disabled:opacity-50"
               >
                 <Save className="w-4 h-4" />
                 {isSubmitting ? 'Saving...' : 'Save'}

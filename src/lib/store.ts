@@ -143,6 +143,8 @@ export const useMissionControl = create<MissionControlState>((set) => ({
       agents: state.agents.map((agent) =>
         agent.id === updatedAgent.id ? updatedAgent : agent
       ),
+      selectedAgent:
+        state.selectedAgent?.id === updatedAgent.id ? updatedAgent : state.selectedAgent,
     })),
   addAgent: (agent) => set((state) => ({ agents: [...state.agents, agent] })),
 

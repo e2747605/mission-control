@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { formatTime24 } from '@/lib/time';
 
 interface SSELogEntry {
   timestamp: Date;
@@ -109,7 +110,7 @@ export function SSEDebugPanel() {
                 <div key={i} className="p-2 bg-mc-bg rounded border border-mc-border">
                   <div className="flex justify-between text-mc-text-secondary">
                     <span className="text-mc-accent">{log.type}</span>
-                    <span>{log.timestamp.toLocaleTimeString()}</span>
+                    <span>{formatTime24(log.timestamp)}</span>
                   </div>
                   {log.data !== null && log.data !== undefined && (
                     <pre className="mt-1 text-mc-text overflow-x-auto whitespace-pre-wrap">

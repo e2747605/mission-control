@@ -3,12 +3,14 @@
 export type AgentStatus = 'standby' | 'working' | 'offline';
 
 export type TaskStatus =
+  | 'pending_dispatch'
   | 'planning'
   | 'inbox'
   | 'assigned'
   | 'in_progress'
   | 'testing'
   | 'review'
+  | 'blocked'
   | 'done'
   | 'archived';
 
@@ -19,6 +21,7 @@ export type ConversationType = 'direct' | 'group' | 'task';
 export type EventType =
   | 'task_created'
   | 'task_assigned'
+  | 'task_dispatched'
   | 'task_status_changed'
   | 'task_completed'
   | 'message_sent'
@@ -68,6 +71,16 @@ export interface Task {
   created_by_agent_id: string | null;
   workspace_id: string;
   business_id: string;
+  parent_task_id?: string | null;
+  workflow_run_id?: string | null;
+  workflow_step_id?: string | null;
+  workflow_step_order?: number;
+  workflow_dependency_ids?: string | null;
+  review_round?: number;
+  max_review_rounds?: number;
+  dispatch_attempts?: number;
+  max_dispatch_attempts?: number;
+  review_feedback?: string | null;
   created_at: string;
   updated_at: string;
   // Joined fields
@@ -135,12 +148,14 @@ export interface WorkspaceStats {
   slug: string;
   icon: string;
   taskCounts: {
+    pending_dispatch: number;
     planning: number;
     inbox: number;
     assigned: number;
     in_progress: number;
     testing: number;
     review: number;
+    blocked: number;
     done: number;
     archived: number;
     total: number;

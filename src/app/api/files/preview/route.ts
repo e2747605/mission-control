@@ -4,7 +4,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { readFileSync, existsSync } from 'fs';
+import { readFileSync, existsSync, realpathSync } from 'fs';
 import path from 'path';
 
 export async function GET(request: NextRequest) {
@@ -23,6 +23,18 @@ export async function GET(request: NextRequest) {
   const expandedPath = filePath.replace(/^~/, process.env.HOME || '');
   const normalizedPath = path.normalize(expandedPath);
 
+  if (!existsSync(normalizedPath)) {
+    return NextResponse.json({ error: 'File not found' }, { status: 404 });
+  }
+
+  // Resolve symlinks to get the real path, preventing symlink traversal attacks
+  let realPath: string;
+  try {
+    realPath = realpathSync(normalizedPath);
+  } catch {
+    return NextResponse.json({ error: 'Cannot resolve path' }, { status: 403 });
+  }
+
   // Security check - only allow paths from environment config
   const allowedPaths = [
     process.env.WORKSPACE_BASE_PATH?.replace(/^~/, process.env.HOME || ''),
@@ -30,19 +42,15 @@ export async function GET(request: NextRequest) {
   ].filter(Boolean) as string[];
 
   const isAllowed = allowedPaths.some(allowed =>
-    normalizedPath.startsWith(path.normalize(allowed))
+    realPath.startsWith(path.normalize(allowed))
   );
 
   if (!isAllowed) {
     return NextResponse.json({ error: 'Path not allowed' }, { status: 403 });
   }
 
-  if (!existsSync(normalizedPath)) {
-    return NextResponse.json({ error: 'File not found' }, { status: 404 });
-  }
-
   try {
-    const content = readFileSync(normalizedPath, 'utf-8');
+    const content = readFileSync(realPath, 'utf-8');
     return new NextResponse(content, {
       headers: {
         'Content-Type': 'text/html',

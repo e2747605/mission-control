@@ -179,31 +179,36 @@ export function AgentModal({ agent, onClose, workspaceId, onAgentCreated }: Agen
   ] as const;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-3">
-      <div className="bg-mc-bg-secondary border border-mc-border rounded-lg w-full max-w-xl max-h-[78vh] flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]">
+      <div className="mc-card w-full max-w-2xl max-h-[84vh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between p-3 border-b border-mc-border">
-          <h2 className="text-sm font-normal">
-            {agent ? `Edit ${agent.name}` : 'Create New Agent'}
-          </h2>
+        <div className="flex items-center justify-between border-b border-mc-divider px-5 py-4">
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium uppercase tracking-[0.16em] text-mc-text-muted">
+              {agent ? 'Agent details' : 'New agent'}
+            </div>
+            <h2 className="mt-1 truncate text-[18px] font-semibold text-mc-text">
+              {agent ? `Edit ${agent.name}` : 'Create Agent'}
+            </h2>
+          </div>
           <button
             onClick={onClose}
-            className="p-1 hover:bg-mc-bg-tertiary rounded"
+            className="mc-icon-button"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Tabs */}
-        <div className="flex border-b border-mc-border">
+        <div className="flex gap-1 border-b border-mc-divider px-4 py-3">
           {tabs.map((tab) => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`px-3 py-1.5 text-[11px] font-normal border-b-2 transition-colors ${
+              className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition-colors ${
                 activeTab === tab.id
-                  ? 'border-mc-accent text-mc-accent'
-                  : 'border-transparent text-mc-text-secondary hover:text-mc-text'
+                  ? 'bg-[#111827] text-white'
+                  : 'text-mc-text-secondary hover:bg-mc-bg hover:text-mc-text'
               }`}
             >
               {tab.label}
@@ -212,24 +217,24 @@ export function AgentModal({ agent, onClose, workspaceId, onAgentCreated }: Agen
         </div>
 
         {/* Content */}
-        <form id="agent-modal-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-3">
+        <form id="agent-modal-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-5 py-5">
           {syncLoading && (
-            <div className="mb-2 rounded border border-mc-border bg-mc-bg px-2 py-1 text-[10px] text-mc-text-secondary">
+            <div className="mb-3 rounded-[14px] border border-mc-border bg-mc-bg px-3 py-2 text-[11px] text-mc-text-secondary">
               Syncing md files from OpenClaw...
             </div>
           )}
           {activeTab === 'info' && (
-            <div className="space-y-3">
+            <div className="space-y-4">
               {/* Avatar Selection */}
               <div>
-                <label className="block text-[11px] font-normal mb-1">Avatar</label>
+                <label className="mb-1.5 block text-[12px] font-medium text-mc-text-secondary">Avatar</label>
                 <div className="flex flex-wrap gap-2">
                   {EMOJI_OPTIONS.map((emoji) => (
                     <button
                       key={emoji}
                       type="button"
                       onClick={() => setForm({ ...form, avatar_emoji: emoji })}
-                      className={`text-2xl p-2 rounded hover:bg-mc-bg-tertiary ${
+                      className={`rounded-[14px] p-2 text-2xl hover:bg-mc-bg-tertiary ${
                         form.avatar_emoji === emoji
                           ? 'bg-mc-accent/20 ring-2 ring-mc-accent'
                           : ''
@@ -243,49 +248,49 @@ export function AgentModal({ agent, onClose, workspaceId, onAgentCreated }: Agen
 
               {/* Name */}
               <div>
-                <label className="block text-[11px] font-normal mb-1">Name</label>
+                <label className="mb-1.5 block text-[12px] font-medium text-mc-text-secondary">Name</label>
                 <input
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   required
-                  className="w-full bg-mc-bg border border-mc-border rounded px-2.5 py-1.5 text-[11px] focus:outline-none focus:border-mc-accent"
+                  className="w-full rounded-[14px] border border-mc-border bg-mc-bg px-3 py-2.5 text-[13px] text-mc-text focus:outline-none"
                   placeholder="Agent name"
                 />
               </div>
 
               {/* Role */}
               <div>
-                <label className="block text-[11px] font-normal mb-1">Role</label>
+                <label className="mb-1.5 block text-[12px] font-medium text-mc-text-secondary">Role</label>
                 <input
                   type="text"
                   value={form.role}
                   onChange={(e) => setForm({ ...form, role: e.target.value })}
                   required
-                  className="w-full bg-mc-bg border border-mc-border rounded px-2.5 py-1.5 text-[11px] focus:outline-none focus:border-mc-accent"
+                  className="w-full rounded-[14px] border border-mc-border bg-mc-bg px-3 py-2.5 text-[13px] text-mc-text focus:outline-none"
                   placeholder="e.g., Code & Automation"
                 />
               </div>
 
               {/* Description */}
               <div>
-                <label className="block text-[11px] font-normal mb-1">Description</label>
+                <label className="mb-1.5 block text-[12px] font-medium text-mc-text-secondary">Description</label>
                 <textarea
                   value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
                   rows={3}
-                  className="w-full bg-mc-bg border border-mc-border rounded px-2.5 py-1.5 text-[11px] focus:outline-none focus:border-mc-accent resize-y"
+                  className="w-full resize-y rounded-[14px] border border-mc-border bg-mc-bg px-3 py-2.5 text-[13px] text-mc-text focus:outline-none"
                   placeholder="What does this agent do?"
                 />
               </div>
 
               {/* Status */}
               <div>
-                <label className="block text-[11px] font-normal mb-1">Status</label>
+                <label className="mb-1.5 block text-[12px] font-medium text-mc-text-secondary">Status</label>
                 <select
                   value={form.status}
                   onChange={(e) => setForm({ ...form, status: e.target.value as AgentStatus })}
-                  className="w-full bg-mc-bg border border-mc-border rounded px-2.5 py-1.5 text-[11px] focus:outline-none focus:border-mc-accent"
+                  className="w-full rounded-[14px] border border-mc-border bg-mc-bg px-3 py-2.5 text-[13px] text-mc-text focus:outline-none"
                 >
                   <option value="standby">Standby</option>
                   <option value="working">Working</option>
@@ -294,7 +299,7 @@ export function AgentModal({ agent, onClose, workspaceId, onAgentCreated }: Agen
               </div>
 
               {/* Master Toggle */}
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 rounded-[14px] border border-mc-border bg-mc-bg px-3 py-3">
                 <input
                   type="checkbox"
                   id="is_master"
@@ -302,26 +307,26 @@ export function AgentModal({ agent, onClose, workspaceId, onAgentCreated }: Agen
                   onChange={(e) => setForm({ ...form, is_master: e.target.checked })}
                   className="w-4 h-4"
                 />
-                <label htmlFor="is_master" className="text-[11px]">
+                <label htmlFor="is_master" className="text-[12px] text-mc-text-secondary">
                   Master Orchestrator (can coordinate other agents)
                 </label>
               </div>
 
               {/* Model Selection */}
               <div>
-                <label className="block text-[11px] font-normal mb-1">
+                <label className="mb-1.5 block text-[12px] font-medium text-mc-text-secondary">
                   Model
                   {defaultModel && form.model === defaultModel && (
                     <span className="ml-2 text-xs text-mc-text-secondary">(Default)</span>
                   )}
                 </label>
                 {modelsLoading ? (
-                  <div className="text-[11px] text-mc-text-secondary">Loading available models...</div>
+                  <div className="text-[12px] text-mc-text-secondary">Loading available models...</div>
                 ) : (
                   <select
                     value={form.model}
                     onChange={(e) => setForm({ ...form, model: e.target.value })}
-                    className="w-full bg-mc-bg border border-mc-border rounded px-2.5 py-1.5 text-[11px] focus:outline-none focus:border-mc-accent"
+                    className="w-full rounded-[14px] border border-mc-border bg-mc-bg px-3 py-2.5 text-[13px] text-mc-text focus:outline-none"
                   >
                     <option value="">-- Use Default Model --</option>
                     {availableModels.map((model) => (
@@ -331,7 +336,7 @@ export function AgentModal({ agent, onClose, workspaceId, onAgentCreated }: Agen
                     ))}
                   </select>
                 )}
-                <p className="text-[10px] text-mc-text-secondary mt-1">
+                <p className="mt-1 text-[11px] text-mc-text-secondary">
                   AI model used by this agent. Leave empty to use OpenClaw default.
                 </p>
               </div>
@@ -340,14 +345,14 @@ export function AgentModal({ agent, onClose, workspaceId, onAgentCreated }: Agen
 
           {activeTab === 'soul' && (
             <div>
-              <label className="block text-[11px] font-normal mb-1">
+              <label className="mb-1.5 block text-[12px] font-medium text-mc-text-secondary">
                 SOUL.md - Agent Personality & Identity
               </label>
               <textarea
                 value={form.soul_md}
                 onChange={(e) => setForm({ ...form, soul_md: e.target.value })}
                 rows={10}
-                className="w-full min-h-[220px] bg-mc-bg border border-mc-border rounded px-2.5 py-1.5 text-[11px] font-mono focus:outline-none focus:border-mc-accent resize-y"
+                className="w-full min-h-[280px] resize-y rounded-[14px] border border-mc-border bg-mc-bg px-3 py-3 font-mono text-[12px] text-mc-text focus:outline-none"
                 placeholder="# Agent Name&#10;&#10;Define this agent's personality, values, and communication style..."
               />
             </div>
@@ -355,14 +360,14 @@ export function AgentModal({ agent, onClose, workspaceId, onAgentCreated }: Agen
 
           {activeTab === 'user' && (
             <div>
-              <label className="block text-[11px] font-normal mb-1">
+              <label className="mb-1.5 block text-[12px] font-medium text-mc-text-secondary">
                 USER.md - Context About the Human
               </label>
               <textarea
                 value={form.user_md}
                 onChange={(e) => setForm({ ...form, user_md: e.target.value })}
                 rows={10}
-                className="w-full min-h-[220px] bg-mc-bg border border-mc-border rounded px-2.5 py-1.5 text-[11px] font-mono focus:outline-none focus:border-mc-accent resize-y"
+                className="w-full min-h-[280px] resize-y rounded-[14px] border border-mc-border bg-mc-bg px-3 py-3 font-mono text-[12px] text-mc-text focus:outline-none"
                 placeholder="# User Context&#10;&#10;Information about the human this agent works with..."
               />
             </div>
@@ -370,14 +375,14 @@ export function AgentModal({ agent, onClose, workspaceId, onAgentCreated }: Agen
 
           {activeTab === 'agents' && (
             <div>
-              <label className="block text-[11px] font-normal mb-1">
+              <label className="mb-1.5 block text-[12px] font-medium text-mc-text-secondary">
                 AGENTS.md - Team Awareness
               </label>
               <textarea
                 value={form.agents_md}
                 onChange={(e) => setForm({ ...form, agents_md: e.target.value })}
                 rows={10}
-                className="w-full min-h-[220px] bg-mc-bg border border-mc-border rounded px-2.5 py-1.5 text-[11px] font-mono focus:outline-none focus:border-mc-accent resize-y"
+                className="w-full min-h-[280px] resize-y rounded-[14px] border border-mc-border bg-mc-bg px-3 py-3 font-mono text-[12px] text-mc-text focus:outline-none"
                 placeholder="# Team Roster&#10;&#10;Information about other agents this agent works with..."
               />
             </div>
@@ -385,13 +390,13 @@ export function AgentModal({ agent, onClose, workspaceId, onAgentCreated }: Agen
         </form>
 
         {/* Footer */}
-        <div className="flex items-center justify-between p-3 border-t border-mc-border">
+        <div className="flex items-center justify-between border-t border-mc-divider px-5 py-4">
           <div>
             {agent && (
               <button
                 type="button"
                 onClick={handleDelete}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 text-mc-accent-red hover:bg-mc-accent-red/10 rounded text-[11px]"
+                className="flex items-center gap-1.5 rounded-full px-3 py-2 text-[12px] font-medium text-rose-600 hover:bg-rose-50"
               >
                 <Trash2 className="w-4 h-4" />
                 Delete
@@ -402,7 +407,7 @@ export function AgentModal({ agent, onClose, workspaceId, onAgentCreated }: Agen
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-1.5 text-[11px] text-mc-text-secondary hover:text-mc-text"
+              className="px-3 py-2 text-[12px] font-medium text-mc-text-secondary hover:text-mc-text"
             >
               Cancel
             </button>
@@ -410,7 +415,7 @@ export function AgentModal({ agent, onClose, workspaceId, onAgentCreated }: Agen
               type="submit"
               form="agent-modal-form"
               disabled={isSubmitting}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-mc-accent text-mc-bg rounded text-[11px] font-normal hover:bg-mc-accent/90 disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded-full border border-mc-border bg-[#111827] px-4 py-2 text-[12px] font-medium text-white hover:opacity-95 disabled:opacity-50"
             >
               <Save className="w-4 h-4" />
               {isSubmitting ? 'Saving...' : 'Save'}

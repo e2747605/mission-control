@@ -34,6 +34,51 @@ export async function GET(
       ORDER BY a.created_at DESC
     `).all(taskId) as any[];
 
+    if (activities.length === 0) {
+      const fallbackEvents = db.prepare(`
+        SELECT 
+          e.id,
+          e.message,
+          e.created_at,
+          e.type,
+          e.metadata,
+          ag.id as agent_id,
+          ag.name as agent_name,
+          ag.avatar_emoji as agent_avatar_emoji
+        FROM events e
+        LEFT JOIN agents ag ON e.agent_id = ag.id
+        WHERE e.task_id = ?
+        ORDER BY e.created_at DESC
+      `).all(taskId) as any[];
+
+      const fallbackActivities: TaskActivity[] = fallbackEvents.map((row) => ({
+        id: `event-${row.id}`,
+        task_id: taskId,
+        agent_id: row.agent_id || undefined,
+        activity_type: row.type === 'task_completed' ? 'completed' : 'status_changed',
+        message: row.message,
+        metadata: row.metadata,
+        created_at: row.created_at,
+        agent: row.agent_id
+          ? {
+              id: row.agent_id,
+              name: row.agent_name,
+              avatar_emoji: row.agent_avatar_emoji,
+              role: '',
+              status: 'working' as const,
+              is_master: false,
+              workspace_id: 'default',
+              source: 'local' as const,
+              description: '',
+              created_at: '',
+              updated_at: '',
+            }
+          : undefined,
+      }));
+
+      return NextResponse.json(fallbackActivities);
+    }
+
     // Transform to include agent object
     const result: TaskActivity[] = activities.map(row => ({
       id: row.id,

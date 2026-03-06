@@ -8,6 +8,14 @@ interface RouteParams {
   params: Promise<{ id: string }>;
 }
 
+function buildAgentSessionKey(agentName: string): string {
+  const slug = agentName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  return `agent:${slug}:main`;
+}
+
 // GET /api/agents/[id]/openclaw - Get the agent's OpenClaw session
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
@@ -84,10 +92,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    // Store the link in our database - session ID will be set when first message is sent
-    // For now, use agent name as the session identifier
+    // Store the session key that OpenClaw actually uses for agent chats.
     const sessionId = uuidv4();
-    const openclawSessionId = `mission-control-${agent.name.toLowerCase().replace(/\s+/g, '-')}`;
+    const openclawSessionId = buildAgentSessionKey(agent.name);
     const now = new Date().toISOString();
 
     run(

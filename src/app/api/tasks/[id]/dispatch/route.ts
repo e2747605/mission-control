@@ -5,11 +5,24 @@ import { getOpenClawClient } from '@/lib/openclaw/client';
 import { broadcast } from '@/lib/events';
 import { getProjectsPath } from '@/lib/config';
 import { getMessagesFromOpenClaw } from '@/lib/planning-utils';
+import { DEFAULT_MAX_DISPATCH_ATTEMPTS, moveTaskToBlocked } from '@/lib/task-workflow';
 import { startTaskExecutionMonitor } from '@/lib/task-execution-monitor';
 import type { Task, Agent, OpenClawSession } from '@/lib/types';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
+}
+
+function slugifyAgentName(agentName: string): string {
+  const slug = agentName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  return slug;
+}
+
+function buildTaskSessionKey(agentName: string, taskId: string): string {
+  return `agent:${slugifyAgentName(agentName)}:task:${taskId}`;
 }
 
 /**
@@ -42,6 +55,13 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
+    if (['done', 'blocked', 'archived'].includes(task.status)) {
+      return NextResponse.json(
+        { error: `Task cannot be dispatched from status ${task.status}` },
+        { status: 409 }
+      );
+    }
+
     // Get agent details
     const agent = queryOne<Agent>(
       'SELECT * FROM agents WHERE id = ?',
@@ -50,6 +70,24 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     if (!agent) {
       return NextResponse.json({ error: 'Assigned agent not found' }, { status: 404 });
+    }
+
+    const maxDispatchAttempts = task.max_dispatch_attempts || DEFAULT_MAX_DISPATCH_ATTEMPTS;
+    if ((task.dispatch_attempts || 0) >= maxDispatchAttempts) {
+      moveTaskToBlocked({
+        taskId: task.id,
+        agentId: agent.id,
+        reason: `Maximum dispatch attempts reached (${maxDispatchAttempts}).`,
+        metadata: {
+          step: 'dispatch',
+          dispatch_attempts: task.dispatch_attempts || 0,
+          max_dispatch_attempts: maxDispatchAttempts,
+        },
+      });
+      return NextResponse.json(
+        { error: 'Task exceeded maximum dispatch attempts and was moved to blocked' },
+        { status: 409 }
+      );
     }
 
     if (agent.is_master) {
@@ -89,23 +127,29 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       }
     }
 
-    // Get or create OpenClaw session for this agent
+    // Get or create an isolated OpenClaw session for this task.
     let session = queryOne<OpenClawSession>(
-      'SELECT * FROM openclaw_sessions WHERE agent_id = ? AND status = ?',
-      [agent.id, 'active']
+      `SELECT *
+       FROM openclaw_sessions
+       WHERE task_id = ?
+       AND agent_id = ?
+       AND status = ?
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [task.id, agent.id, 'active']
     );
 
     const now = new Date().toISOString();
+    const sessionKey = buildTaskSessionKey(agent.name, task.id);
 
     if (!session) {
       // Create session record
       const sessionId = uuidv4();
-      const openclawSessionId = `mission-control-${agent.name.toLowerCase().replace(/\s+/g, '-')}`;
       
       run(
-        `INSERT INTO openclaw_sessions (id, agent_id, openclaw_session_id, channel, status, task_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [sessionId, agent.id, openclawSessionId, 'mission-control', 'active', task.id, now, now]
+        `INSERT INTO openclaw_sessions (id, agent_id, openclaw_session_id, channel, status, session_type, task_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [sessionId, agent.id, sessionKey, 'mission-control', 'active', 'task', task.id, now, now]
       );
 
       session = queryOne<OpenClawSession>(
@@ -129,19 +173,21 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     run(
-      'UPDATE openclaw_sessions SET task_id = ?, status = ?, updated_at = ? WHERE id = ?',
-      [task.id, 'active', now, session.id]
+      'UPDATE openclaw_sessions SET openclaw_session_id = ?, task_id = ?, status = ?, session_type = ?, updated_at = ? WHERE id = ?',
+      [sessionKey, task.id, 'active', 'task', now, session.id]
     );
 
     // Get project path for deliverables
     const projectsPath = getProjectsPath();
     const projectDir = task.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     const taskProjectDir = `${projectsPath}/${projectDir}`;
+    const revisionFeedback = task.review_feedback?.trim();
     const taskMessage = `**NEW TASK ASSIGNED**
 
 **Title:** ${task.title}
 ${task.description ? `**Description:** ${task.description}\n` : ''}
 **Task ID:** ${task.id}
+${revisionFeedback ? `**REVISION FEEDBACK FROM MAIN:** ${revisionFeedback}\n` : ''}
 
 **OUTPUT DIRECTORY:** ${taskProjectDir}
 Create this directory and save all deliverables there.
@@ -160,6 +206,13 @@ When you finish, your FINAL reply must be valid JSON only (or a single \`\`\`jso
       "description": "optional description"
     }
   ],
+  "tests": [
+    {
+      "name": "optional validation name",
+      "status": "passed" | "failed" | "not_run",
+      "details": "optional evidence"
+    }
+  ],
   "blockers": []
 }
 
@@ -167,16 +220,18 @@ Rules:
 - Do not claim success if a tool failed.
 - If the task is blocked or incomplete, use "needs_review" or "failed" and explain the blocker.
 - If you created no files, still include at least one artifact deliverable summarizing the result.
+- If the file-writing tool rejects the OUTPUT DIRECTORY because it is outside your workspace, use shell/exec to create the file there instead of stopping.
 - Do not rely on calling Mission Control APIs yourself; the system will capture your final JSON and update the task.
 
 If you need help or clarification, ask the orchestrator.`;
 
     // Send message to agent's session using chat.send
     try {
-      // Use sessionKey for routing to the agent's session
-      // Format: agent:main:{openclaw_session_id}
-      const sessionKey = `agent:main:${session.openclaw_session_id}`;
       const existingMessages = await getMessagesFromOpenClaw(sessionKey);
+      const latestAssistant = existingMessages[existingMessages.length - 1];
+      const baselineLastAssistantKey = latestAssistant
+        ? `${latestAssistant.timestamp ?? 'no-ts'}:${latestAssistant.content}`
+        : null;
       await client.call('chat.send', {
         sessionKey,
         message: taskMessage,
@@ -185,7 +240,11 @@ If you need help or clarification, ask the orchestrator.`;
 
       // Update task status to in_progress
       run(
-        'UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?',
+        `UPDATE tasks
+         SET status = ?,
+             dispatch_attempts = COALESCE(dispatch_attempts, 0) + 1,
+             updated_at = ?
+         WHERE id = ?`,
         ['in_progress', now, id]
       );
 
@@ -202,8 +261,8 @@ If you need help or clarification, ask the orchestrator.`;
         taskId: task.id,
         agentId: agent.id,
         sessionKey,
-        openclawSessionId: session.openclaw_session_id,
-        baselineAssistantCount: existingMessages.length,
+        openclawSessionId: sessionKey,
+        baselineLastAssistantKey,
       });
 
       // Update agent status to working
@@ -232,7 +291,7 @@ If you need help or clarification, ask the orchestrator.`;
         success: true,
         task_id: task.id,
         agent_id: agent.id,
-        session_id: session.openclaw_session_id,
+        session_id: sessionKey,
         message: 'Task dispatched to agent'
       });
     } catch (err) {

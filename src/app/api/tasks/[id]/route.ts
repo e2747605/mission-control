@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuidv4 } from 'uuid';
-import { queryOne, run, queryAll } from '@/lib/db';
+import { queryOne, run, queryAll, transaction } from '@/lib/db';
 import { broadcast } from '@/lib/events';
 import { getMissionControlUrl } from '@/lib/config';
+import { taskHasConcreteDeliverables } from '@/lib/task-workflow';
 import { UpdateTaskSchema } from '@/lib/validation';
-import type { Task, UpdateTaskRequest, Agent, TaskDeliverable } from '@/lib/types';
+import type { Task, UpdateTaskRequest, Agent } from '@/lib/types';
 
 // GET /api/tasks/[id] - Get a single task
 export async function GET(
@@ -87,6 +88,13 @@ export async function PATCH(
           );
         }
       }
+
+      if (!taskHasConcreteDeliverables(id)) {
+        return NextResponse.json(
+          { error: 'Cannot approve task without at least one concrete deliverable' },
+          { status: 409 }
+        );
+      }
     }
 
     if (validatedData.title !== undefined) {
@@ -117,6 +125,33 @@ export async function PATCH(
          VALUES (?, ?, ?, ?, ?)`,
         [uuidv4(), eventType, id, `Task "${existing.title}" moved to ${validatedData.status}`, now]
       );
+
+      const statusStep =
+        validatedData.status === 'review'
+          ? 'review'
+          : validatedData.status === 'assigned'
+            ? 'assigned'
+            : validatedData.status === 'in_progress'
+              ? 'dispatch'
+              : validatedData.status === 'blocked'
+                ? 'blocked'
+              : validatedData.status === 'done'
+                ? 'completed'
+                : 'updated';
+
+      run(
+        `INSERT INTO task_activities (id, task_id, agent_id, activity_type, message, metadata, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          uuidv4(),
+          id,
+          existing.assigned_agent_id,
+          validatedData.status === 'done' ? 'completed' : 'status_changed',
+          `Moved to ${validatedData.status.replace('_', ' ')}`,
+          JSON.stringify({ step: statusStep, from: existing.status, to: validatedData.status }),
+          now,
+        ]
+      );
     }
 
     // Handle assignment change
@@ -131,6 +166,20 @@ export async function PATCH(
             `INSERT INTO events (id, type, agent_id, task_id, message, created_at)
              VALUES (?, ?, ?, ?, ?, ?)`,
             [uuidv4(), 'task_assigned', validatedData.assigned_agent_id, id, `"${existing.title}" assigned to ${agent.name}`, now]
+          );
+
+          run(
+            `INSERT INTO task_activities (id, task_id, agent_id, activity_type, message, metadata, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [
+              uuidv4(),
+              id,
+              validatedData.assigned_agent_id,
+              'status_changed',
+              `Handoff to ${agent.name}`,
+              JSON.stringify({ step: 'handoff', previous_agent_id: existing.assigned_agent_id || null }),
+              now,
+            ]
           );
 
           // Auto-dispatch if already in assigned status or being assigned now
@@ -205,23 +254,41 @@ export async function DELETE(
       return NextResponse.json({ error: 'Task not found' }, { status: 404 });
     }
 
-    // Delete or nullify related records first (foreign key constraints)
-    // Note: task_activities and task_deliverables have ON DELETE CASCADE
-    run('DELETE FROM openclaw_sessions WHERE task_id = ?', [id]);
-    run('DELETE FROM events WHERE task_id = ?', [id]);
-    // Conversations reference tasks - nullify or delete
-    run('UPDATE conversations SET task_id = NULL WHERE task_id = ?', [id]);
+    const taskTree = queryAll<{ id: string }>(
+      `WITH RECURSIVE task_tree(id) AS (
+         SELECT id
+         FROM tasks
+         WHERE id = ?
+         UNION ALL
+         SELECT child.id
+         FROM tasks child
+         INNER JOIN task_tree parent ON child.parent_task_id = parent.id
+       )
+       SELECT id FROM task_tree`,
+      [id]
+    );
+    const deletedTaskIds = taskTree.map((task) => task.id);
+    const placeholders = deletedTaskIds.map(() => '?').join(', ');
 
-    // Now delete the task (cascades to task_activities and task_deliverables)
-    run('DELETE FROM tasks WHERE id = ?', [id]);
+    transaction(() => {
+      // Delete or nullify related records first for the full task tree.
+      // task_activities and task_deliverables cascade automatically.
+      run(`DELETE FROM openclaw_sessions WHERE task_id IN (${placeholders})`, deletedTaskIds);
+      run(`DELETE FROM events WHERE task_id IN (${placeholders})`, deletedTaskIds);
+      run(`UPDATE conversations SET task_id = NULL WHERE task_id IN (${placeholders})`, deletedTaskIds);
 
-    // Broadcast deletion via SSE
-    broadcast({
-      type: 'task_deleted',
-      payload: { id },
+      // Delete the root task; descendants are removed via parent_task_id ON DELETE CASCADE.
+      run('DELETE FROM tasks WHERE id = ?', [id]);
     });
 
-    return NextResponse.json({ success: true });
+    for (const deletedTaskId of deletedTaskIds) {
+      broadcast({
+        type: 'task_deleted',
+        payload: { id: deletedTaskId },
+      });
+    }
+
+    return NextResponse.json({ success: true, deleted_task_ids: deletedTaskIds });
   } catch (error) {
     console.error('Failed to delete task:', error);
     return NextResponse.json({ error: 'Failed to delete task' }, { status: 500 });

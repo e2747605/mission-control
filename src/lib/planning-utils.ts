@@ -48,42 +48,68 @@ export function extractJSON(text: string): object | null {
   return null;
 }
 
+export type OpenClawAssistantMessage = {
+  role: 'assistant';
+  content: string;
+  timestamp?: number;
+  stopReason?: string;
+  errorMessage?: string;
+};
+
+function extractTextContent(content?: Array<{ type: string; text?: string }>): string {
+  return (content || [])
+    .filter((item) => item.type === 'text' && typeof item.text === 'string')
+    .map((item) => item.text?.trim() || '')
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 /**
- * Get messages from OpenClaw API for a given session.
- * Returns assistant messages with text content extracted.
+ * Get assistant messages from OpenClaw API for a given session.
+ * Preserves provider-level error fields so callers can distinguish tool/model failures
+ * from normal assistant replies.
  */
-export async function getMessagesFromOpenClaw(
+export async function getAssistantMessagesFromOpenClaw(
   sessionKey: string
-): Promise<Array<{ role: string; content: string }>> {
+): Promise<OpenClawAssistantMessage[]> {
   try {
     const client = getOpenClawClient();
     if (!client.isConnected()) {
       await client.connect();
     }
 
-    // Use chat.history API to get session messages
     const result = await client.call<{
       messages: Array<{
         role: string;
+        timestamp?: number;
+        stopReason?: string;
+        errorMessage?: string;
         content: Array<{ type: string; text?: string }>;
       }>;
     }>('chat.history', {
       sessionKey,
-      limit: 50,
+      limit: 200,
     });
 
-    const messages: Array<{ role: string; content: string }> = [];
+    const messages: OpenClawAssistantMessage[] = [];
 
     for (const msg of result.messages || []) {
-      if (msg.role === 'assistant') {
-        const textContent = msg.content?.find((c) => c.type === 'text');
-        if (textContent?.text && textContent.text.trim().length > 0) {
-          messages.push({
-            role: 'assistant',
-            content: textContent.text,
-          });
-        }
+      if (msg.role !== 'assistant') {
+        continue;
       }
+
+      const textContent = extractTextContent(msg.content);
+      if (!textContent && !msg.errorMessage && !msg.stopReason) {
+        continue;
+      }
+
+      messages.push({
+        role: 'assistant',
+        content: textContent,
+        timestamp: msg.timestamp,
+        stopReason: msg.stopReason,
+        errorMessage: msg.errorMessage,
+      });
     }
 
     return messages;
@@ -91,4 +117,17 @@ export async function getMessagesFromOpenClaw(
     console.error('[Planning Utils] Failed to get messages from OpenClaw:', err);
     return [];
   }
+}
+
+/**
+ * Get messages from OpenClaw API for a given session.
+ * Returns assistant messages with text content extracted.
+ */
+export async function getMessagesFromOpenClaw(
+  sessionKey: string
+): Promise<Array<{ role: string; content: string; timestamp?: number }>> {
+  const messages = await getAssistantMessagesFromOpenClaw(sessionKey);
+  return messages
+    .filter((message) => message.content.trim().length > 0)
+    .map(({ role, content, timestamp }) => ({ role, content, timestamp }));
 }

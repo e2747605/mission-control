@@ -1,7 +1,17 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ChevronRight, ChevronLeft } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChevronRight,
+  ChevronLeft,
+  Clipboard,
+  MessageSquareText,
+  RefreshCw,
+  Settings2,
+  Sparkles,
+  UserRound,
+} from 'lucide-react';
 import { useMissionControl } from '@/lib/store';
 import type { Event } from '@/lib/types';
 import { formatDateTime24, formatTime24 } from '@/lib/time';
@@ -41,32 +51,32 @@ export function LiveFeed({ defaultMinimized = true, fullWidth = false }: LiveFee
 
   return (
     <aside
-      className={`${fullWidth ? 'h-full rounded-xl border border-mc-border' : 'border-l'} border-mc-border bg-mc-bg-secondary flex flex-col transition-all duration-300 ${
+      className={`${fullWidth ? 'mc-card h-full' : 'border-l border-mc-divider'} flex flex-col bg-mc-bg-secondary transition-all duration-300 ${
         fullWidth ? 'w-full' : isMinimized ? 'w-12' : 'w-[272px]'
       }`}
     >
-      <div className="p-3 border-b border-mc-border">
+      <div className="border-b border-mc-divider p-4">
         <div className="flex items-center">
           {!fullWidth && (
             <button
               onClick={() => setIsMinimized((v) => !v)}
-              className="p-1 rounded-lg hover:bg-mc-bg-tertiary text-mc-text-secondary"
+              className="mc-icon-button h-8 w-8"
               aria-label={isMinimized ? 'Expand feed' : 'Minimize feed'}
             >
               {isMinimized ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
             </button>
           )}
-          {!isMinimized && <span className="ml-2 text-xs font-normal tracking-wide text-mc-text">LIVE FEED</span>}
+          {!isMinimized && <span className="ml-2 text-[13px] font-semibold tracking-wide text-mc-text">LIVE FEED</span>}
         </div>
 
         {!isMinimized && (
-          <div className="mt-3 inline-flex rounded-xl border border-mc-border bg-mc-bg-tertiary p-1">
+          <div className="mt-4 inline-flex rounded-full border border-mc-border bg-white p-1 shadow-[var(--mc-shadow-soft)]">
             {(['all', 'tasks', 'agents'] as FeedFilter[]).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setFilter(tab)}
-                className={`rounded-lg px-3 py-1 text-xs font-normal capitalize ${
-                  filter === tab ? 'bg-white text-mc-text shadow-sm' : 'text-mc-text-secondary'
+                className={`rounded-full px-3 py-1.5 text-[12px] font-medium capitalize ${
+                  filter === tab ? 'bg-[#111827] text-white' : 'text-mc-text-secondary'
                 }`}
               >
                 {tab}
@@ -77,9 +87,9 @@ export function LiveFeed({ defaultMinimized = true, fullWidth = false }: LiveFee
       </div>
 
       {!isMinimized && (
-        <div className={`flex-1 overflow-y-auto px-3 py-3 ${fullWidth ? 'max-w-[760px] w-full mx-auto' : ''}`}>
+        <div className={`flex-1 overflow-y-auto px-4 py-4 ${fullWidth ? 'w-full' : ''}`}>
           {filteredEvents.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-mc-border bg-mc-bg-tertiary p-5 text-left text-xs text-mc-text-secondary">
+            <div className="rounded-[14px] border border-dashed border-mc-border bg-mc-bg-tertiary p-5 text-left text-xs text-mc-text-secondary">
               No events yet
             </div>
           ) : (
@@ -114,31 +124,31 @@ function FeedSection({ label, events }: { label: string; events: Event[] }) {
 }
 
 function EventItem({ event }: { event: Event }) {
-  const getEventIcon = (type: string) => {
+      const getEventIcon = (type: string) => {
     switch (type) {
       case 'task_created':
-        return '📋';
+        return <Clipboard className="h-3.5 w-3.5 text-mc-text-secondary" />;
       case 'task_assigned':
-        return '👤';
+        return <UserRound className="h-3.5 w-3.5 text-mc-text-secondary" />;
       case 'task_status_changed':
-        return '🔄';
+        return <RefreshCw className="h-3.5 w-3.5 text-mc-text-secondary" />;
       case 'task_completed':
-        return '✅';
+        return <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />;
       case 'message_sent':
-        return '💬';
+        return <MessageSquareText className="h-3.5 w-3.5 text-mc-text-secondary" />;
       case 'agent_joined':
-        return '🎉';
+        return <Sparkles className="h-3.5 w-3.5 text-mc-text-secondary" />;
       case 'agent_status_changed':
-        return '🔔';
+        return <UserRound className="h-3.5 w-3.5 text-mc-text-secondary" />;
       case 'system':
-        return '⚙️';
+        return <Settings2 className="h-3.5 w-3.5 text-mc-text-secondary" />;
       default:
-        return '📌';
+        return <Clipboard className="h-3.5 w-3.5 text-mc-text-secondary" />;
     }
   };
 
   return (
-    <div className="grid grid-cols-[44px_18px_minmax(0,1fr)] items-start gap-2 border-l border-mc-border/70 pl-3 py-1.5">
+    <div className="grid grid-cols-[44px_18px_minmax(0,1fr)] items-start gap-2 border-l border-mc-divider pl-3 py-2">
       <span className="pt-0.5 text-[11px] tabular-nums text-mc-text-secondary">
         {formatTime24(event.created_at)}
       </span>

@@ -16,12 +16,16 @@ export function getDb(): Database.Database {
     db.pragma('journal_mode = WAL');
     db.pragma('foreign_keys = ON');
 
-    // Initialize base schema (creates tables if they don't exist)
-    db.exec(schema);
-
-    // Run migrations for schema updates
-    // This handles both new and existing databases
-    runMigrations(db);
+    if (isNewDb) {
+      // Brand new databases can be created directly from the latest schema.
+      db.exec(schema);
+      runMigrations(db);
+    } else {
+      // Existing databases must migrate first, otherwise the latest schema may
+      // reference indexes/columns that are not present yet.
+      runMigrations(db);
+      db.exec(schema);
+    }
     
     if (isNewDb) {
       console.log('[DB] New database created at:', DB_PATH);

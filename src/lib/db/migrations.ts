@@ -335,6 +335,119 @@ const migrations: Migration[] = [
 
       console.log('[Migration 009] Obsolete task columns removed');
     }
+  },
+  {
+    id: '010',
+    name: 'add_autonomous_workflow_task_fields',
+    transactional: false,
+    up: (db) => {
+      console.log('[Migration 010] Enabling autonomous workflow task fields...');
+
+      const taskSchema = db
+        .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'")
+        .get() as { sql?: string } | undefined;
+
+      const taskColumns = db.prepare("PRAGMA table_info(tasks)").all() as { name: string }[];
+      const hasParentTaskId = taskColumns.some((col) => col.name === 'parent_task_id');
+      const hasReviewRound = taskColumns.some((col) => col.name === 'review_round');
+      const hasDispatchAttempts = taskColumns.some((col) => col.name === 'dispatch_attempts');
+      const supportsBlockedStatus = taskSchema?.sql?.includes("'blocked'") ?? false;
+
+      if (hasParentTaskId && hasReviewRound && hasDispatchAttempts && supportsBlockedStatus) {
+        console.log('[Migration 010] Autonomous workflow fields already enabled');
+        return;
+      }
+
+      db.exec('PRAGMA foreign_keys = OFF');
+
+      try {
+        db.exec(`
+          CREATE TABLE tasks_new (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            description TEXT,
+            status TEXT DEFAULT 'inbox' CHECK (status IN ('pending_dispatch', 'planning', 'inbox', 'assigned', 'in_progress', 'testing', 'review', 'blocked', 'done', 'archived')),
+            assigned_agent_id TEXT REFERENCES agents(id),
+            created_by_agent_id TEXT REFERENCES agents(id),
+            workspace_id TEXT DEFAULT 'default' REFERENCES workspaces(id),
+            business_id TEXT DEFAULT 'default',
+            parent_task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+            workflow_run_id TEXT,
+            workflow_step_id TEXT,
+            workflow_step_order INTEGER DEFAULT 0,
+            workflow_dependency_ids TEXT,
+            review_round INTEGER DEFAULT 0,
+            max_review_rounds INTEGER DEFAULT 2,
+            dispatch_attempts INTEGER DEFAULT 0,
+            max_dispatch_attempts INTEGER DEFAULT 3,
+            review_feedback TEXT,
+            planning_session_key TEXT,
+            planning_messages TEXT,
+            planning_complete INTEGER DEFAULT 0,
+            planning_spec TEXT,
+            planning_agents TEXT,
+            planning_dispatch_error TEXT,
+            created_at TEXT DEFAULT (datetime('now')),
+            updated_at TEXT DEFAULT (datetime('now'))
+          );
+        `);
+
+        db.exec(`
+          INSERT INTO tasks_new (
+            id, title, description, status, assigned_agent_id, created_by_agent_id,
+            workspace_id, business_id, parent_task_id, workflow_run_id, workflow_step_id,
+            workflow_step_order, workflow_dependency_ids, review_round, max_review_rounds,
+            dispatch_attempts, max_dispatch_attempts, review_feedback, planning_session_key,
+            planning_messages, planning_complete, planning_spec, planning_agents,
+            planning_dispatch_error, created_at, updated_at
+          )
+          SELECT
+            id,
+            title,
+            description,
+            CASE
+              WHEN status = 'blocked' THEN status
+              ELSE status
+            END,
+            assigned_agent_id,
+            created_by_agent_id,
+            workspace_id,
+            business_id,
+            NULL,
+            NULL,
+            NULL,
+            0,
+            NULL,
+            0,
+            2,
+            0,
+            3,
+            NULL,
+            planning_session_key,
+            planning_messages,
+            planning_complete,
+            planning_spec,
+            planning_agents,
+            planning_dispatch_error,
+            created_at,
+            updated_at
+          FROM tasks;
+        `);
+
+        db.exec('DROP TABLE tasks');
+        db.exec('ALTER TABLE tasks_new RENAME TO tasks');
+
+        db.exec(`CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status)`);
+        db.exec(`CREATE INDEX IF NOT EXISTS idx_tasks_assigned ON tasks(assigned_agent_id)`);
+        db.exec(`CREATE INDEX IF NOT EXISTS idx_tasks_workspace ON tasks(workspace_id)`);
+        db.exec(`CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_task_id)`);
+        db.exec(`CREATE INDEX IF NOT EXISTS idx_tasks_workflow_run ON tasks(workflow_run_id)`);
+      } finally {
+        db.exec('PRAGMA foreign_keys = ON');
+      }
+
+      console.log('[Migration 010] Autonomous workflow task fields enabled');
+    }
   }
 ];
 

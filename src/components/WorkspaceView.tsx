@@ -8,9 +8,11 @@ import { MissionQueue } from '@/components/MissionQueue';
 import { LiveFeed } from '@/components/LiveFeed';
 import { SSEDebugPanel } from '@/components/SSEDebugPanel';
 import { WorkspaceSideNav } from '@/components/WorkspaceSideNav';
-import { BoardChatPanel } from '@/components/BoardChatPanel';
 import { AgentModal } from '@/components/AgentModal';
 import { TaskModal } from '@/components/TaskModal';
+import { DiscoverAgentsModal } from '@/components/DiscoverAgentsModal';
+import { CronPanel } from '@/components/CronPanel';
+import { SpawnPanel } from '@/components/SpawnPanel';
 import { useMissionControl } from '@/lib/store';
 import { useSSE } from '@/hooks/useSSE';
 import { debug } from '@/lib/debug';
@@ -27,6 +29,8 @@ const KNOWN_SECTIONS = new Set([
   'agents',
   'organization',
   'approvals',
+  'cron',
+  'spawn',
 ]);
 
 export function WorkspaceView({ slug, section }: WorkspaceViewProps) {
@@ -39,18 +43,24 @@ export function WorkspaceView({ slug, section }: WorkspaceViewProps) {
     isLoading,
     agents,
     tasks,
+    events,
   } = useMissionControl();
 
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [viewMode, setViewMode] = useState<'board' | 'list'>('board');
-  const [createTaskSignal, setCreateTaskSignal] = useState(0);
+  const [showCreateTaskModal, setShowCreateTaskModal] = useState(false);
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [workspaceNameDraft, setWorkspaceNameDraft] = useState('');
   const [savingWorkspaceName, setSavingWorkspaceName] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [showArchivedDone, setShowArchivedDone] = useState(false);
+  const [importingGatewayAgents, setImportingGatewayAgents] = useState(false);
+  const [gatewayImportMessage, setGatewayImportMessage] = useState<string | null>(null);
+  const [gatewayConnected, setGatewayConnected] = useState<boolean | null>(null);
+  const [gatewayUrl, setGatewayUrl] = useState<string | null>(null);
+  const [showDiscoverAgentsModal, setShowDiscoverAgentsModal] = useState(false);
 
   const safeSection = KNOWN_SECTIONS.has(section) ? section : 'dashboard';
 
@@ -73,6 +83,24 @@ export function WorkspaceView({ slug, section }: WorkspaceViewProps) {
 
   const archivedDoneCount = tasks.filter((task) => task.status === 'archived').length;
   const doneCount = tasks.filter((task) => task.status === 'done').length;
+
+  const loadGatewayStatus = async () => {
+    try {
+      const res = await fetch('/api/openclaw/status');
+      if (!res.ok) {
+        setGatewayConnected(false);
+        return null;
+      }
+
+      const status = await res.json();
+      setGatewayConnected(Boolean(status.connected));
+      setGatewayUrl(status.gateway_url || null);
+      return status;
+    } catch {
+      setGatewayConnected(false);
+      return null;
+    }
+  };
 
   const handleArchiveDone = async () => {
     if (doneCount === 0) {
@@ -99,6 +127,22 @@ export function WorkspaceView({ slug, section }: WorkspaceViewProps) {
     } catch (error) {
       console.error('Failed to archive done tasks:', error);
     }
+  };
+
+  const handleImportGatewayAgents = async () => {
+    setImportingGatewayAgents(true);
+    setGatewayImportMessage(null);
+    const gatewayStatus = await loadGatewayStatus();
+    setImportingGatewayAgents(false);
+
+    if (!gatewayStatus?.connected) {
+      setGatewayImportMessage(
+        `OpenClaw Gateway offline${gatewayStatus?.gateway_url ? ` (${gatewayStatus.gateway_url})` : ''}. Start it and retry.`
+      );
+      return;
+    }
+
+    setShowDiscoverAgentsModal(true);
   };
 
   useEffect(() => {
@@ -179,15 +223,8 @@ export function WorkspaceView({ slug, section }: WorkspaceViewProps) {
     }
 
     async function checkOpenClaw() {
-      try {
-        const res = await fetch('/api/openclaw/status');
-        if (res.ok) {
-          const status = await res.json();
-          setIsOnline(status.connected);
-        }
-      } catch {
-        // Keep previous status on transient request failures.
-      }
+      const status = await loadGatewayStatus();
+      if (status) setIsOnline(status.connected);
     }
 
     loadData();
@@ -268,7 +305,12 @@ export function WorkspaceView({ slug, section }: WorkspaceViewProps) {
 
   return (
     <div className="h-screen flex bg-mc-bg overflow-hidden">
-      <WorkspaceSideNav slug={slug} collapsed={navCollapsed} onToggle={toggleNavCollapsed} />
+      <WorkspaceSideNav
+        slug={slug}
+        workspaceName={workspace.name}
+        collapsed={navCollapsed}
+        onToggle={toggleNavCollapsed}
+      />
 
       <div className="flex-1 flex flex-col overflow-hidden">
         <Header
@@ -277,7 +319,7 @@ export function WorkspaceView({ slug, section }: WorkspaceViewProps) {
           currentSection={safeSection}
           viewMode={viewMode}
           onViewModeChange={setViewMode}
-          onCreateTask={() => setCreateTaskSignal((v) => v + 1)}
+          onCreateTask={() => setShowCreateTaskModal(true)}
           showArchivedDone={showArchivedDone}
           archivedDoneCount={archivedDoneCount}
           doneCount={doneCount}
@@ -290,16 +332,14 @@ export function WorkspaceView({ slug, section }: WorkspaceViewProps) {
             <MissionQueue
               workspaceId={workspace.id}
               viewMode={viewMode}
-              createTaskSignal={createTaskSignal}
               showArchivedDone={showArchivedDone}
             />
-            <BoardChatPanel workspaceId={workspace.id} agents={agents} tasks={tasks} />
           </div>
         )}
 
         {safeSection === 'live-feed' && (
           <div className="flex-1 overflow-hidden p-4 bg-mc-bg">
-            <div className="mx-auto h-full w-full max-w-[920px]">
+            <div className="mx-auto h-full w-full max-w-[1180px]">
               <LiveFeed defaultMinimized={false} fullWidth />
             </div>
           </div>
@@ -307,23 +347,45 @@ export function WorkspaceView({ slug, section }: WorkspaceViewProps) {
 
         {safeSection === 'agents' && (
           <div className="flex-1 overflow-auto p-4 bg-mc-bg">
-            <div className="mb-3">
-              <h2 className="text-sm text-mc-text">Agents Directory</h2>
-              <p className="mt-1 text-xs text-mc-text-secondary">
-                Click any card to open full agent info and edit profile files.
-              </p>
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-[15px] font-semibold text-mc-text">Agents Directory</h2>
+                <p className="mt-1 text-[12px] text-mc-text-secondary">
+                  Click any card to open full agent info and edit profile files.
+                </p>
+                <p className="mt-1 text-[11px] text-mc-text-secondary">
+                  {gatewayConnected === false
+                    ? `Gateway offline${gatewayUrl ? `: ${gatewayUrl}` : ''}`
+                    : gatewayConnected === true
+                      ? 'Gateway connected'
+                      : 'Checking Gateway...'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleImportGatewayAgents}
+                disabled={importingGatewayAgents || gatewayConnected === false}
+                className="rounded-full border border-mc-border bg-white px-4 py-2 text-[12px] font-medium text-mc-text-secondary hover:text-mc-text disabled:opacity-50"
+              >
+                {importingGatewayAgents ? 'Checking...' : 'Import from Gateway'}
+              </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {gatewayImportMessage && (
+              <div className="mb-3 rounded-[14px] border border-mc-border bg-white px-3 py-3 text-[11px] text-mc-text-secondary shadow-[var(--mc-shadow-soft)]">
+                {gatewayImportMessage}
+              </div>
+            )}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {agents.map((agent) => (
                 <button
                   key={agent.id}
                   onClick={() => setEditingAgent(agent)}
-                  className="rounded-lg border border-mc-border bg-mc-bg-secondary p-3 text-left hover:bg-mc-bg-tertiary transition-colors"
+                  className="mc-card p-4 text-left"
                 >
                   <div className="flex items-center gap-2">
                     <span className="text-xl">{agent.avatar_emoji}</span>
                     <div className="min-w-0">
-                      <p className="truncate text-[12px] text-mc-text">{agent.name}</p>
+                      <p className="truncate text-[13px] font-medium text-mc-text">{agent.name}</p>
                       <p className="truncate text-[11px] text-mc-text-secondary">{agent.role}</p>
                     </div>
                   </div>
@@ -335,7 +397,7 @@ export function WorkspaceView({ slug, section }: WorkspaceViewProps) {
               ))}
             </div>
             {agents.length === 0 && (
-              <div className="rounded-lg border border-dashed border-mc-border bg-mc-bg-secondary p-6 text-center text-xs text-mc-text-secondary">
+              <div className="rounded-[16px] border border-dashed border-mc-border bg-white p-6 text-center text-xs text-mc-text-secondary">
                 No agents in this workspace.
               </div>
             )}
@@ -346,8 +408,8 @@ export function WorkspaceView({ slug, section }: WorkspaceViewProps) {
           <div className="flex-1 overflow-auto p-4 bg-mc-bg">
             <div className="mx-auto max-w-[820px] space-y-5">
               <div>
-                <h2 className="text-sm text-mc-text">Approvals</h2>
-                <p className="mt-1 text-xs text-mc-text-secondary">
+                <h2 className="text-[15px] font-semibold text-mc-text">Approvals</h2>
+                <p className="mt-1 text-[12px] text-mc-text-secondary">
                   Bandeja mínima de revisión, seguimiento y decisiones pendientes.
                 </p>
               </div>
@@ -378,12 +440,30 @@ export function WorkspaceView({ slug, section }: WorkspaceViewProps) {
           </div>
         )}
 
-        {!['dashboard', 'live-feed', 'agents', 'approvals'].includes(safeSection) && (
+        {safeSection === 'cron' && (
+          <div className="flex-1 overflow-auto p-4 bg-mc-bg">
+            <div className="mx-auto max-w-[960px] space-y-4">
+              <div>
+                <h2 className="text-[15px] font-semibold text-mc-text">Cron</h2>
+                <p className="mt-1 text-[12px] text-mc-text-secondary">Recurring jobs, automations and launch agents.</p>
+              </div>
+              <CronPanel />
+            </div>
+          </div>
+        )}
+
+        {safeSection === 'spawn' && (
+          <div className="flex-1 overflow-auto p-4 bg-mc-bg">
+            <SpawnPanel agents={agents} />
+          </div>
+        )}
+
+        {!['dashboard', 'live-feed', 'agents', 'approvals', 'cron', 'spawn'].includes(safeSection) && (
           <div className="flex-1 p-5">
             {safeSection === 'organization' ? (
               <div className="rounded-xl border border-mc-border bg-mc-bg-secondary p-5">
-                <h2 className="text-sm text-mc-text">Workspace Settings</h2>
-                <p className="mt-1 text-xs text-mc-text-secondary">Edit workspace identity for this board.</p>
+                <h2 className="text-[15px] font-semibold text-mc-text">Workspace Settings</h2>
+                <p className="mt-1 text-[12px] text-mc-text-secondary">Edit workspace identity for this board.</p>
                 <div className="mt-4 max-w-xl space-y-2.5">
                   <label className="text-xs text-mc-text-secondary">Workspace Name</label>
                   <input
@@ -418,9 +498,9 @@ export function WorkspaceView({ slug, section }: WorkspaceViewProps) {
                 </div>
               </div>
             ) : (
-              <div className="rounded-xl border border-mc-border bg-mc-bg-secondary p-5">
-                <h2 className="text-sm text-mc-text capitalize">{safeSection.replace('-', ' ')}</h2>
-                <p className="mt-1 text-xs text-mc-text-secondary">
+              <div className="mc-card p-5">
+                <h2 className="text-[15px] font-semibold capitalize text-mc-text">{safeSection.replace('-', ' ')}</h2>
+                <p className="mt-1 text-[12px] text-mc-text-secondary">
                   This section now has its own page route and is ready for dedicated content.
                 </p>
               </div>
@@ -436,11 +516,31 @@ export function WorkspaceView({ slug, section }: WorkspaceViewProps) {
             onClose={() => setEditingTask(null)}
           />
         )}
+        {showCreateTaskModal && (
+          <TaskModal
+            workspaceId={workspace.id}
+            onClose={() => setShowCreateTaskModal(false)}
+          />
+        )}
         {editingAgent && (
           <AgentModal
             agent={editingAgent}
             workspaceId={workspace.id}
             onClose={() => setEditingAgent(null)}
+          />
+        )}
+        {showDiscoverAgentsModal && (
+          <DiscoverAgentsModal
+            workspaceId={workspace.id}
+            onClose={() => {
+              setShowDiscoverAgentsModal(false);
+              fetch(`/api/agents?workspace_id=${workspace.id}`)
+                .then((res) => (res.ok ? res.json() : null))
+                .then((data) => {
+                  if (data) setAgents(data);
+                })
+                .catch(() => null);
+            }}
           />
         )}
       </div>
@@ -462,32 +562,32 @@ function ApprovalSection({
   return (
     <section>
       <div className="mb-2 flex items-center justify-between">
-        <h3 className="text-[11px] uppercase tracking-[0.16em] text-mc-text-secondary">{title}</h3>
-        <span className="text-[11px] text-mc-text-secondary">{tasks.length}</span>
+        <h3 className="text-[11px] font-medium uppercase tracking-[0.16em] text-mc-text-muted">{title}</h3>
+        <span className="text-[11px] text-mc-text-muted">{tasks.length}</span>
       </div>
       {tasks.length === 0 ? (
-        <div className="border-t border-mc-border py-3 text-[12px] text-mc-text-secondary">
+        <div className="rounded-[14px] border border-dashed border-mc-border bg-white px-4 py-4 text-[12px] text-mc-text-secondary">
           {emptyMessage}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-mc-border bg-mc-bg-secondary">
+        <div className="mc-card overflow-hidden">
           {tasks.map((task) => (
             <button
               key={task.id}
               type="button"
               onClick={() => onOpenTask(task)}
-              className="w-full border-b border-mc-border px-3 py-2.5 text-left transition-colors last:border-b-0 hover:bg-mc-bg-tertiary"
+              className="w-full border-b border-mc-divider px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-mc-bg-tertiary"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="truncate text-[12px] text-mc-text">{task.title}</p>
+                  <p className="truncate text-[13px] font-medium text-mc-text">{task.title}</p>
                   {task.description && (
-                    <p className="mt-0.5 line-clamp-1 text-[11px] text-mc-text-secondary">
+                    <p className="mt-1 line-clamp-1 text-[11px] text-mc-text-secondary">
                       {task.description}
                     </p>
                   )}
                 </div>
-                <span className="shrink-0 text-[10px] uppercase tracking-[0.14em] text-mc-text-secondary">
+                <span className="shrink-0 text-[10px] uppercase tracking-[0.14em] text-mc-text-muted">
                   {task.status.replace('_', ' ')}
                 </span>
               </div>

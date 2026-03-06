@@ -4,7 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 4000",
-    "build": "next build",
+    "build": "zsh ./scripts/build-production.sh",
+    "build:next": "next build",
+    "restart:prod": "zsh ./scripts/rebuild-and-restart.sh",
     "start": "next start -p 4000",
     "lint": "next lint",
     "db:seed": "tsx src/lib/db/seed.ts",
@@ -16,17 +18,18 @@
     "@hello-pangea/dnd": "^17.0.0",
     "better-sqlite3": "^12.6.2",
     "clsx": "^2.1.1",
-    "css-tree": "^3.1.0",
     "date-fns": "^4.1.0",
     "lucide-react": "^0.468.0",
     "next": "14.2.21",
-    "playwright": "^1.58.1",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "source-map-js": "^1.2.1",
     "uuid": "^11.0.4",
     "zod": "^4.3.6",
     "zustand": "^5.0.3"
+  },
+  "optionalDependencies": {
+    "css-tree": "^3.1.0",
+    "playwright": "^1.58.1"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.12",

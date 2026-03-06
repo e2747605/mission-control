@@ -4,9 +4,28 @@ import { EventEmitter } from 'events';
 import type { OpenClawMessage, OpenClawSessionInfo } from '../types';
 import { loadOrCreateDeviceIdentity, signDevicePayload, buildDeviceAuthPayload, publicKeyRawBase64Url } from './device-identity';
 import { createHash } from 'crypto';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
 const GATEWAY_URL = process.env.OPENCLAW_GATEWAY_URL || 'ws://127.0.0.1:18789';
-const GATEWAY_TOKEN = process.env.OPENCLAW_GATEWAY_TOKEN || '';
+
+function loadGatewayToken(): string {
+  if (process.env.OPENCLAW_GATEWAY_TOKEN) {
+    return process.env.OPENCLAW_GATEWAY_TOKEN;
+  }
+
+  try {
+    const configPath = path.join(os.homedir(), '.openclaw', 'openclaw.json');
+    const rawConfig = fs.readFileSync(configPath, 'utf8');
+    const parsed = JSON.parse(rawConfig) as {
+      gateway?: { auth?: { token?: string } };
+    };
+    return parsed.gateway?.auth?.token || '';
+  } catch {
+    return '';
+  }
+}
 
 // Global deduplication cache that persists across module reloads in Next.js dev
 // Use globalThis to ensure it's shared across all instances
@@ -99,7 +118,7 @@ export class OpenClawClient extends EventEmitter {
     }
   }
 
-  constructor(private url: string = GATEWAY_URL, token: string = GATEWAY_TOKEN) {
+  constructor(private url: string = GATEWAY_URL, token: string = loadGatewayToken()) {
     super();
     this.token = token;
     // Prevent Node.js from throwing on unhandled 'error' events

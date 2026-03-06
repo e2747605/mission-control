@@ -9,8 +9,12 @@ import type { Task, Agent, OpenClawSession } from '@/lib/types';
  */
 function verifyWebhookSignature(signature: string, rawBody: string): boolean {
   const webhookSecret = process.env.WEBHOOK_SECRET;
-  
+
   if (!webhookSecret) {
+    if (process.env.NODE_ENV === 'production') {
+      console.error('[Webhook] WEBHOOK_SECRET is required in production');
+      return false;
+    }
     // Dev mode - skip validation
     return true;
   }
@@ -23,7 +27,18 @@ function verifyWebhookSignature(signature: string, rawBody: string): boolean {
     .update(rawBody)
     .digest('hex');
 
-  return signature === expectedSignature;
+  // Use timing-safe comparison to prevent timing attacks
+  if (signature.length !== expectedSignature.length) {
+    return false;
+  }
+  const sigBuffer = Buffer.from(signature, 'hex');
+  const expectedBuffer = Buffer.from(expectedSignature, 'hex');
+  if (sigBuffer.length !== expectedBuffer.length) {
+    return false;
+  }
+
+  const { timingSafeEqual } = require('crypto');
+  return timingSafeEqual(sigBuffer, expectedBuffer);
 }
 
 /**
@@ -98,6 +113,38 @@ export async function POST(request: NextRequest) {
           `${task.assigned_agent_name} completed: ${body.summary || 'Task finished'}`,
           now
         ]
+      );
+
+      run(
+        `INSERT INTO task_activities (id, task_id, agent_id, activity_type, message, metadata, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          uuidv4(),
+          task.id,
+          task.assigned_agent_id,
+          'completed',
+          body.summary || 'Task finished',
+          JSON.stringify({ source: 'completion_webhook', mode: 'direct_task' }),
+          now,
+        ]
+      );
+
+      run(
+        `INSERT INTO task_deliverables (id, task_id, deliverable_type, title, description, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          uuidv4(),
+          task.id,
+          'artifact',
+          'Completion summary',
+          body.summary || 'Task finished',
+          now,
+        ]
+      );
+
+      run(
+        'UPDATE openclaw_sessions SET status = ?, ended_at = ?, updated_at = ? WHERE task_id = ? AND status = ?',
+        ['completed', now, now, task.id, 'active']
       );
 
       // Set agent back to standby
@@ -183,10 +230,42 @@ export async function POST(request: NextRequest) {
         ]
       );
 
+      run(
+        `INSERT INTO task_activities (id, task_id, agent_id, activity_type, message, metadata, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          uuidv4(),
+          task.id,
+          session.agent_id,
+          'completed',
+          summary,
+          JSON.stringify({ source: 'completion_webhook', mode: 'session_message', session_id: body.session_id }),
+          now,
+        ]
+      );
+
+      run(
+        `INSERT INTO task_deliverables (id, task_id, deliverable_type, title, description, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          uuidv4(),
+          task.id,
+          'artifact',
+          'Completion summary',
+          summary,
+          now,
+        ]
+      );
+
       // Set agent back to standby
       run(
         'UPDATE agents SET status = ?, updated_at = ? WHERE id = ?',
         ['standby', now, session.agent_id]
+      );
+
+      run(
+        'UPDATE openclaw_sessions SET status = ?, task_id = ?, ended_at = ?, updated_at = ? WHERE openclaw_session_id = ?',
+        ['completed', task.id, now, now, body.session_id]
       );
 
       return NextResponse.json({

@@ -9,10 +9,16 @@
 
 # next.js
 /.next/
+.next.previous-*/
+.next.building*/
+.next.broken-*/
+.next-dev/
 /out/
 
 # production
 /build
+/output/
+/.runtime/
 
 # misc
 .DS_Store
@@ -22,6 +28,7 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+logs/
 
 # local env files
 .env*.local

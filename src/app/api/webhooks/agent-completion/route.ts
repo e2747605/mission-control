@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuidv4 } from 'uuid';
-import { createHmac } from 'crypto';
+import { createHmac, timingSafeEqual } from 'crypto';
 import { queryOne, queryAll, run } from '@/lib/db';
 import type { Task, Agent, OpenClawSession } from '@/lib/types';
 
@@ -9,8 +9,12 @@ import type { Task, Agent, OpenClawSession } from '@/lib/types';
  */
 function verifyWebhookSignature(signature: string, rawBody: string): boolean {
   const webhookSecret = process.env.WEBHOOK_SECRET;
-  
+
   if (!webhookSecret) {
+    if (process.env.NODE_ENV === 'production') {
+      console.error('[Webhook] WEBHOOK_SECRET is required in production');
+      return false;
+    }
     // Dev mode - skip validation
     return true;
   }
@@ -23,7 +27,17 @@ function verifyWebhookSignature(signature: string, rawBody: string): boolean {
     .update(rawBody)
     .digest('hex');
 
-  return signature === expectedSignature;
+  // Use timing-safe comparison to prevent timing attacks
+  if (signature.length !== expectedSignature.length) {
+    return false;
+  }
+  const sigBuffer = Buffer.from(signature, 'hex');
+  const expectedBuffer = Buffer.from(expectedSignature, 'hex');
+  if (sigBuffer.length !== expectedBuffer.length) {
+    return false;
+  }
+
+  return timingSafeEqual(sigBuffer, expectedBuffer);
 }
 
 /**
@@ -78,14 +92,11 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Task not found' }, { status: 404 });
       }
 
-      // Only move to testing if not already in testing, review, or done
-      // (Don't overwrite user's approval or testing results)
-      if (task.status !== 'testing' && task.status !== 'review' && task.status !== 'done') {
-        run(
-          'UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?',
-          ['testing', now, task.id]
-        );
-      }
+      // Atomic status update: only move to review if not already in review or done
+      run(
+        "UPDATE tasks SET status = 'review', updated_at = ? WHERE id = ? AND status NOT IN ('review', 'done')",
+        [now, task.id]
+      );
 
       // Log completion
       run(
@@ -101,6 +112,38 @@ export async function POST(request: NextRequest) {
         ]
       );
 
+      run(
+        `INSERT INTO task_activities (id, task_id, agent_id, activity_type, message, metadata, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          uuidv4(),
+          task.id,
+          task.assigned_agent_id,
+          'completed',
+          body.summary || 'Task finished',
+          JSON.stringify({ source: 'completion_webhook', mode: 'direct_task' }),
+          now,
+        ]
+      );
+
+      run(
+        `INSERT INTO task_deliverables (id, task_id, deliverable_type, title, description, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          uuidv4(),
+          task.id,
+          'artifact',
+          'Completion summary',
+          body.summary || 'Task finished',
+          now,
+        ]
+      );
+
+      run(
+        'UPDATE openclaw_sessions SET status = ?, ended_at = ?, updated_at = ? WHERE task_id = ? AND status = ?',
+        ['completed', now, now, task.id, 'active']
+      );
+
       // Set agent back to standby
       if (task.assigned_agent_id) {
         run(
@@ -112,8 +155,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         success: true,
         task_id: task.id,
-        new_status: 'testing',
-        message: 'Task moved to testing for automated verification'
+        new_status: 'review',
+        message: 'Task moved to review for orchestrator approval'
       });
     }
 
@@ -162,14 +205,11 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // Only move to testing if not already in testing, review, or done
-      // (Don't overwrite user's approval or testing results)
-      if (task.status !== 'testing' && task.status !== 'review' && task.status !== 'done') {
-        run(
-          'UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?',
-          ['testing', now, task.id]
-        );
-      }
+      // Atomic status update: only move to review if not already in review or done
+      run(
+        "UPDATE tasks SET status = 'review', updated_at = ? WHERE id = ? AND status NOT IN ('review', 'done')",
+        [now, task.id]
+      );
 
       // Log completion with summary
       run(
@@ -185,10 +225,42 @@ export async function POST(request: NextRequest) {
         ]
       );
 
+      run(
+        `INSERT INTO task_activities (id, task_id, agent_id, activity_type, message, metadata, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          uuidv4(),
+          task.id,
+          session.agent_id,
+          'completed',
+          summary,
+          JSON.stringify({ source: 'completion_webhook', mode: 'session_message', session_id: body.session_id }),
+          now,
+        ]
+      );
+
+      run(
+        `INSERT INTO task_deliverables (id, task_id, deliverable_type, title, description, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          uuidv4(),
+          task.id,
+          'artifact',
+          'Completion summary',
+          summary,
+          now,
+        ]
+      );
+
       // Set agent back to standby
       run(
         'UPDATE agents SET status = ?, updated_at = ? WHERE id = ?',
         ['standby', now, session.agent_id]
+      );
+
+      run(
+        'UPDATE openclaw_sessions SET status = ?, task_id = ?, ended_at = ?, updated_at = ? WHERE openclaw_session_id = ?',
+        ['completed', task.id, now, now, body.session_id]
       );
 
       return NextResponse.json({
@@ -196,8 +268,8 @@ export async function POST(request: NextRequest) {
         task_id: task.id,
         agent_id: session.agent_id,
         summary,
-        new_status: 'testing',
-        message: 'Task moved to testing for automated verification'
+        new_status: 'review',
+        message: 'Task moved to review for orchestrator approval'
       });
     }
 

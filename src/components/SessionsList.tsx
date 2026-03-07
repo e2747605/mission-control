@@ -7,6 +7,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { Bot, CheckCircle, Circle, XCircle, Trash2, Check } from 'lucide-react';
+import { formatDateTime24 } from '@/lib/time';
 
 interface SessionWithAgent {
   id: string;
@@ -80,16 +81,6 @@ export function SessionsList({ taskId }: SessionsListProps) {
     }
   };
 
-  const formatTimestamp = (timestamp: string) => {
-    const date = new Date(timestamp);
-    return date.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-    });
-  };
-
   const handleMarkComplete = async (sessionId: string) => {
     try {
       const res = await fetch(`/api/openclaw/sessions/${sessionId}`, {
@@ -124,7 +115,7 @@ export function SessionsList({ taskId }: SessionsListProps) {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-8">
+      <div className="flex items-center justify-center rounded-[16px] border border-mc-border bg-mc-bg px-4 py-8">
         <div className="text-mc-text-secondary">Loading sessions...</div>
       </div>
     );
@@ -132,7 +123,7 @@ export function SessionsList({ taskId }: SessionsListProps) {
 
   if (sessions.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-8 text-mc-text-secondary">
+      <div className="flex flex-col items-center justify-center rounded-[16px] border border-dashed border-mc-border bg-mc-bg py-8 text-mc-text-secondary">
         <div className="text-4xl mb-2">🤖</div>
         <p>No sub-agent sessions yet</p>
       </div>
@@ -144,8 +135,9 @@ export function SessionsList({ taskId }: SessionsListProps) {
       {sessions.map((session) => (
         <div
           key={session.id}
-          className="flex gap-3 p-3 bg-mc-bg rounded-lg border border-mc-border"
+          className="rounded-[16px] border border-mc-border bg-mc-bg p-4"
         >
+          <div className="flex gap-3">
           {/* Agent Avatar */}
           <div className="flex-shrink-0">
             {session.agent_avatar_emoji ? (
@@ -179,7 +171,7 @@ export function SessionsList({ taskId }: SessionsListProps) {
                 Duration: {formatDuration(session.created_at, session.ended_at)}
               </span>
               <span>•</span>
-              <span>Started {formatTimestamp(session.created_at)}</span>
+              <span>Started {formatDateTime24(session.created_at)}</span>
             </div>
 
             {/* Channel */}
@@ -195,19 +187,22 @@ export function SessionsList({ taskId }: SessionsListProps) {
             {session.status === 'active' && (
               <button
                 onClick={() => handleMarkComplete(session.openclaw_session_id)}
-                className="p-1.5 hover:bg-mc-bg-tertiary rounded text-green-500"
+                className="mc-icon-button h-8 w-8 text-green-500"
                 title="Mark as complete"
+                aria-label="Mark as complete"
               >
                 <Check className="w-4 h-4" />
               </button>
             )}
             <button
               onClick={() => handleDelete(session.openclaw_session_id)}
-              className="p-1.5 hover:bg-mc-bg-tertiary rounded text-red-500"
+              className="mc-icon-button h-8 w-8 text-red-500"
               title="Delete session"
+              aria-label="Delete session"
             >
               <Trash2 className="w-4 h-4" />
             </button>
+          </div>
           </div>
         </div>
       ))}

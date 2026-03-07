@@ -11,9 +11,10 @@ type FilterTab = 'all' | 'working' | 'standby';
 
 interface AgentsSidebarProps {
   workspaceId?: string;
+  defaultMinimized?: boolean;
 }
 
-export function AgentsSidebar({ workspaceId }: AgentsSidebarProps) {
+export function AgentsSidebar({ workspaceId, defaultMinimized = true }: AgentsSidebarProps) {
   const { agents, selectedAgent, setSelectedAgent, agentOpenClawSessions, setAgentOpenClawSession } = useMissionControl();
   const [filter, setFilter] = useState<FilterTab>('all');
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -21,11 +22,14 @@ export function AgentsSidebar({ workspaceId }: AgentsSidebarProps) {
   const [showDiscoverModal, setShowDiscoverModal] = useState(false);
   const [connectingAgentId, setConnectingAgentId] = useState<string | null>(null);
   const [activeSubAgents, setActiveSubAgents] = useState(0);
-  const [isMinimized, setIsMinimized] = useState(false);
+  const [isMinimized, setIsMinimized] = useState(defaultMinimized);
+
+  useEffect(() => {
+    setIsMinimized(defaultMinimized);
+  }, [defaultMinimized]);
 
   const toggleMinimize = () => setIsMinimized(!isMinimized);
 
-  // Load OpenClaw session status for all agents on mount
   const loadOpenClawSessions = useCallback(async () => {
     for (const agent of agents) {
       try {
@@ -48,7 +52,6 @@ export function AgentsSidebar({ workspaceId }: AgentsSidebarProps) {
     }
   }, [loadOpenClawSessions, agents.length]);
 
-  // Load active sub-agent count
   useEffect(() => {
     const loadSubAgentCount = async () => {
       try {
@@ -63,34 +66,29 @@ export function AgentsSidebar({ workspaceId }: AgentsSidebarProps) {
     };
 
     loadSubAgentCount();
-
-    // Poll every 30 seconds (reduced from 10s to reduce load)
     const interval = setInterval(loadSubAgentCount, 30000);
     return () => clearInterval(interval);
   }, []);
 
   const handleConnectToOpenClaw = async (agent: Agent, e: React.MouseEvent) => {
-    e.stopPropagation(); // Prevent selecting the agent
+    e.stopPropagation();
     setConnectingAgentId(agent.id);
 
     try {
       const existingSession = agentOpenClawSessions[agent.id];
 
       if (existingSession) {
-        // Disconnect
         const res = await fetch(`/api/agents/${agent.id}/openclaw`, { method: 'DELETE' });
         if (res.ok) {
           setAgentOpenClawSession(agent.id, null);
         }
       } else {
-        // Connect
         const res = await fetch(`/api/agents/${agent.id}/openclaw`, { method: 'POST' });
         if (res.ok) {
           const data = await res.json();
           setAgentOpenClawSession(agent.id, data.session as OpenClawSession);
         } else {
           const error = await res.json();
-          console.error('Failed to connect to OpenClaw:', error);
           alert(`Failed to connect: ${error.error || 'Unknown error'}`);
         }
       }
@@ -117,57 +115,43 @@ export function AgentsSidebar({ workspaceId }: AgentsSidebarProps) {
 
   return (
     <aside
-      className={`bg-mc-bg-secondary border-r border-mc-border flex flex-col transition-all duration-300 ease-in-out ${
-        isMinimized ? 'w-12' : 'w-64'
+      className={`border-r border-mc-border bg-mc-bg-secondary flex flex-col transition-all duration-300 ${
+        isMinimized ? 'w-12' : 'w-[252px]'
       }`}
     >
-      {/* Header */}
       <div className="p-3 border-b border-mc-border">
         <div className="flex items-center">
           <button
             onClick={toggleMinimize}
-            className="p-1 rounded hover:bg-mc-bg-tertiary text-mc-text-secondary hover:text-mc-text transition-colors"
+            className="p-1 rounded-lg hover:bg-mc-bg-tertiary text-mc-text-secondary"
             aria-label={isMinimized ? 'Expand agents' : 'Minimize agents'}
+            aria-expanded={!isMinimized}
           >
-            {isMinimized ? (
-              <ChevronRight className="w-4 h-4" />
-            ) : (
-              <ChevronLeft className="w-4 h-4" />
-            )}
+            {isMinimized ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
           </button>
           {!isMinimized && (
             <>
-              <span className="text-sm font-medium uppercase tracking-wider">Agents</span>
-              <span className="bg-mc-bg-tertiary text-mc-text-secondary text-xs px-2 py-0.5 rounded ml-2">
-                {agents.length}
-              </span>
+              <span className="ml-2 text-xs font-normal tracking-wide text-mc-text">AGENTS</span>
+              <span className="ml-2 rounded-full bg-mc-bg-tertiary px-1.5 py-0.5 text-[11px] text-mc-text-secondary">{agents.length}</span>
             </>
           )}
         </div>
 
         {!isMinimized && (
           <>
-            {/* Active Sub-Agents Counter */}
             {activeSubAgents > 0 && (
-              <div className="mb-3 mt-3 px-3 py-2 bg-green-500/10 border border-green-500/20 rounded-lg">
-                <div className="flex items-center gap-2 text-sm">
-                  <span className="text-green-400">●</span>
-                  <span className="text-mc-text">Active Sub-Agents:</span>
-                  <span className="font-bold text-green-400">{activeSubAgents}</span>
-                </div>
+              <div className="mt-3 rounded-xl border border-mc-border bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+                Active sub-agents: <span className="font-normal">{activeSubAgents}</span>
               </div>
             )}
 
-            {/* Filter Tabs */}
-            <div className="flex gap-1">
+            <div className="mt-3 inline-flex rounded-xl border border-mc-border bg-mc-bg-tertiary p-1">
               {(['all', 'working', 'standby'] as FilterTab[]).map((tab) => (
                 <button
                   key={tab}
                   onClick={() => setFilter(tab)}
-                  className={`px-3 py-1 text-xs rounded uppercase ${
-                    filter === tab
-                      ? 'bg-mc-accent text-mc-bg font-medium'
-                      : 'text-mc-text-secondary hover:bg-mc-bg-tertiary'
+                  className={`rounded-lg px-3 py-1 text-xs font-normal capitalize ${
+                    filter === tab ? 'bg-white text-mc-text shadow-sm' : 'text-mc-text-secondary'
                   }`}
                 >
                   {tab}
@@ -178,54 +162,37 @@ export function AgentsSidebar({ workspaceId }: AgentsSidebarProps) {
         )}
       </div>
 
-      {/* Agent List */}
-      <div className="flex-1 overflow-y-auto p-2 space-y-1">
+      <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
         {filteredAgents.map((agent) => {
           const openclawSession = agentOpenClawSessions[agent.id];
 
           if (isMinimized) {
-            // Minimized view - just avatar
             return (
-              <div key={agent.id} className="flex justify-center py-3">
+              <div key={agent.id} className="flex justify-center py-2">
                 <button
                   onClick={() => {
                     setSelectedAgent(agent);
                     setEditingAgent(agent);
                   }}
-                  className="relative group"
+                  className="relative"
                   title={`${agent.name} - ${agent.role}`}
                 >
                   <span className="text-2xl">{agent.avatar_emoji}</span>
                   {openclawSession && (
-                    <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-green-500 rounded-full border-2 border-mc-bg-secondary" />
+                    <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-500 rounded-full border-2 border-white" />
                   )}
-                  {!!agent.is_master && (
-                    <span className="absolute -top-1 -right-1 text-xs text-mc-accent-yellow">★</span>
-                  )}
-                  {/* Status indicator */}
-                  <span
-                    className={`absolute -bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full ${
-                      agent.status === 'working' ? 'bg-mc-accent-green' :
-                      agent.status === 'standby' ? 'bg-mc-text-secondary' :
-                      'bg-gray-500'
-                    }`}
-                  />
-                  {/* Tooltip */}
-                  <div className="absolute left-full ml-2 top-1/2 -translate-y-1/2 px-2 py-1 bg-mc-bg text-mc-text text-xs rounded opacity-0 group-hover:opacity-100 pointer-events-none whitespace-nowrap z-50 border border-mc-border">
-                    {agent.name}
-                  </div>
                 </button>
               </div>
             );
           }
 
-          // Expanded view - full agent card
           const isConnecting = connectingAgentId === agent.id;
+
           return (
             <div
               key={agent.id}
-              className={`w-full rounded hover:bg-mc-bg-tertiary transition-colors ${
-                selectedAgent?.id === agent.id ? 'bg-mc-bg-tertiary' : ''
+              className={`rounded-xl border p-2 transition-colors ${
+                selectedAgent?.id === agent.id ? 'border-mc-accent bg-blue-50/60' : 'border-mc-border bg-white hover:bg-mc-bg-tertiary/60'
               }`}
             >
               <button
@@ -233,93 +200,64 @@ export function AgentsSidebar({ workspaceId }: AgentsSidebarProps) {
                   setSelectedAgent(agent);
                   setEditingAgent(agent);
                 }}
-                className="w-full flex items-center gap-3 p-2 text-left"
+                className="w-full flex items-center gap-3 text-left"
               >
-                {/* Avatar */}
-                <div className="text-2xl relative">
+                <div className="text-xl relative">
                   {agent.avatar_emoji}
                   {openclawSession && (
-                    <span className="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 rounded-full border-2 border-mc-bg-secondary" />
+                    <span className="absolute -bottom-1 -right-1 w-3 h-3 bg-emerald-500 rounded-full border-2 border-white" />
                   )}
                 </div>
 
-                {/* Info */}
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium text-sm truncate">{agent.name}</span>
-                    {!!agent.is_master && (
-                      <span className="text-xs text-mc-accent-yellow">★</span>
-                    )}
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[12px] font-normal truncate text-mc-text">{agent.name}</span>
+                    {!!agent.is_master && <span className="text-xs text-mc-accent-yellow">★</span>}
                   </div>
-                  <div className="text-xs text-mc-text-secondary truncate flex items-center gap-1">
-                    {agent.role}
-                    {agent.source === 'gateway' && (
-                      <span className="text-[10px] px-1 py-0 bg-blue-500/20 text-blue-400 rounded" title="Imported from Gateway">
-                        GW
-                      </span>
-                    )}
-                  </div>
+                  <div className="text-[11px] text-mc-text-secondary truncate">{agent.role}</div>
                 </div>
 
-                {/* Status */}
-                <span
-                  className={`text-xs px-2 py-0.5 rounded uppercase ${getStatusBadge(
-                    agent.status
-                  )}`}
-                >
+                <span className={`text-[10px] px-2 py-0.5 rounded-full uppercase ${getStatusBadge(agent.status)}`}>
                   {agent.status}
                 </span>
               </button>
 
-              {/* OpenClaw Connect Button - show for master agents */}
               {!!agent.is_master && (
-                <div className="px-2 pb-2">
-                  <button
-                    onClick={(e) => handleConnectToOpenClaw(agent, e)}
-                    disabled={isConnecting}
-                    className={`w-full flex items-center justify-center gap-2 px-2 py-1 rounded text-xs transition-colors ${
-                      openclawSession
-                        ? 'bg-green-500/20 text-green-400 hover:bg-green-500/30'
-                        : 'bg-mc-bg text-mc-text-secondary hover:bg-mc-bg-tertiary hover:text-mc-text'
-                    }`}
-                  >
-                    {isConnecting ? (
-                      <>
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                        <span>Connecting...</span>
-                      </>
-                    ) : openclawSession ? (
-                      <>
-                        <Zap className="w-3 h-3" />
-                        <span>OpenClaw Connected</span>
-                      </>
-                    ) : (
-                      <>
-                        <ZapOff className="w-3 h-3" />
-                        <span>Connect to OpenClaw</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+                <button
+                  onClick={(e) => handleConnectToOpenClaw(agent, e)}
+                  disabled={isConnecting}
+                  className={`mt-2 w-full rounded-lg px-2 py-1.5 text-xs font-medium ${
+                    openclawSession
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : 'bg-mc-bg-tertiary text-mc-text-secondary border border-mc-border'
+                  }`}
+                >
+                  {isConnecting ? (
+                    <span className="inline-flex items-center gap-1.5"><Loader2 className="w-3 h-3 animate-spin" />Connecting...</span>
+                  ) : openclawSession ? (
+                    <span className="inline-flex items-center gap-1.5"><Zap className="w-3 h-3" />OpenClaw Connected</span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5"><ZapOff className="w-3 h-3" />Connect to OpenClaw</span>
+                  )}
+                </button>
               )}
             </div>
           );
         })}
       </div>
 
-      {/* Add Agent / Discover Buttons */}
       {!isMinimized && (
         <div className="p-3 border-t border-mc-border space-y-2">
           <button
             onClick={() => setShowCreateModal(true)}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-mc-bg-tertiary hover:bg-mc-border rounded text-sm text-mc-text-secondary hover:text-mc-text transition-colors"
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-mc-border bg-mc-bg-tertiary px-3 py-2 text-sm font-medium text-mc-text-secondary hover:text-mc-text"
           >
             <Plus className="w-4 h-4" />
             Add Agent
           </button>
           <button
             onClick={() => setShowDiscoverModal(true)}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/20 rounded text-sm text-blue-400 hover:text-blue-300 transition-colors"
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700"
           >
             <Search className="w-4 h-4" />
             Import from Gateway
@@ -327,23 +265,9 @@ export function AgentsSidebar({ workspaceId }: AgentsSidebarProps) {
         </div>
       )}
 
-      {/* Modals */}
-      {showCreateModal && (
-        <AgentModal onClose={() => setShowCreateModal(false)} workspaceId={workspaceId} />
-      )}
-      {editingAgent && (
-        <AgentModal
-          agent={editingAgent}
-          onClose={() => setEditingAgent(null)}
-          workspaceId={workspaceId}
-        />
-      )}
-      {showDiscoverModal && (
-        <DiscoverAgentsModal
-          onClose={() => setShowDiscoverModal(false)}
-          workspaceId={workspaceId}
-        />
-      )}
+      {showCreateModal && <AgentModal onClose={() => setShowCreateModal(false)} workspaceId={workspaceId} />}
+      {editingAgent && <AgentModal agent={editingAgent} onClose={() => setEditingAgent(null)} workspaceId={workspaceId} />}
+      {showDiscoverModal && <DiscoverAgentsModal onClose={() => setShowDiscoverModal(false)} workspaceId={workspaceId} />}
     </aside>
   );
 }

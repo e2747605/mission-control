@@ -43,6 +43,8 @@ interface MissionControlState {
   updateTaskStatus: (taskId: string, status: TaskStatus) => void;
   updateTask: (task: Task) => void;
   addTask: (task: Task) => void;
+  removeTask: (taskId: string) => void;
+  removeTasks: (taskIds: string[]) => void;
 
   // Agent mutations
   updateAgent: (agent: Agent) => void;
@@ -118,6 +120,11 @@ export const useMissionControl = create<MissionControlState>((set) => ({
       } else {
         debug.store('Task not found in store, adding', { id: updatedTask.id });
       }
+
+      if (!oldTask) {
+        return { tasks: [updatedTask, ...state.tasks] };
+      }
+
       return {
         tasks: state.tasks.map((task) =>
           task.id === updatedTask.id ? updatedTask : task
@@ -136,6 +143,19 @@ export const useMissionControl = create<MissionControlState>((set) => ({
       return { tasks: [task, ...state.tasks] };
     });
   },
+  removeTask: (taskId) =>
+    set((state) => ({
+      tasks: state.tasks.filter((task) => task.id !== taskId),
+      selectedTask: state.selectedTask?.id === taskId ? null : state.selectedTask,
+    })),
+  removeTasks: (taskIds) =>
+    set((state) => {
+      const taskIdSet = new Set(taskIds);
+      return {
+        tasks: state.tasks.filter((task) => !taskIdSet.has(task.id)),
+        selectedTask: state.selectedTask && taskIdSet.has(state.selectedTask.id) ? null : state.selectedTask,
+      };
+    }),
 
   // Agent mutations
   updateAgent: (updatedAgent) =>
@@ -143,6 +163,8 @@ export const useMissionControl = create<MissionControlState>((set) => ({
       agents: state.agents.map((agent) =>
         agent.id === updatedAgent.id ? updatedAgent : agent
       ),
+      selectedAgent:
+        state.selectedAgent?.id === updatedAgent.id ? updatedAgent : state.selectedAgent,
     })),
   addAgent: (agent) => set((state) => ({ agents: [...state.agents, agent] })),
 
@@ -153,5 +175,5 @@ export const useMissionControl = create<MissionControlState>((set) => ({
     })),
   setOpenclawMessages: (messages) => set({ openclawMessages: messages }),
   addOpenclawMessage: (message) =>
-    set((state) => ({ openclawMessages: [...state.openclawMessages, message] })),
+    set((state) => ({ openclawMessages: [...state.openclawMessages, message].slice(-500) })),
 }));

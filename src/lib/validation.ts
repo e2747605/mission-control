@@ -1,17 +1,18 @@
 import { z } from 'zod';
 
-// Task status and priority enums from types
+// Task status enums from types
 const TaskStatus = z.enum([
+  'pending_dispatch',
   'planning',
   'inbox',
   'assigned',
   'in_progress',
   'testing',
   'review',
-  'done'
+  'blocked',
+  'done',
+  'archived'
 ]);
-
-const TaskPriority = z.enum(['low', 'normal', 'high', 'urgent']);
 
 const ActivityType = z.enum([
   'spawned',
@@ -23,26 +24,56 @@ const ActivityType = z.enum([
 
 const DeliverableType = z.enum(['file', 'url', 'artifact']);
 
+// Valid status transitions map
+// Key: current status, Value: array of valid target statuses
+export const VALID_STATUS_TRANSITIONS: Record<string, string[]> = {
+  pending_dispatch: ['inbox', 'assigned', 'planning', 'archived'],
+  planning: ['inbox', 'assigned', 'archived'],
+  inbox: ['assigned', 'planning', 'archived'],
+  assigned: ['in_progress', 'inbox', 'blocked', 'archived'],
+  in_progress: ['testing', 'review', 'blocked', 'assigned', 'archived'],
+  testing: ['review', 'assigned', 'blocked'],
+  review: ['done', 'assigned', 'blocked'],
+  blocked: ['assigned', 'inbox', 'archived'],
+  done: ['archived'],
+  archived: ['inbox'],
+};
+
+/**
+ * Validate that a status transition is allowed.
+ * Returns null if valid, or an error message if invalid.
+ */
+export function validateStatusTransition(from: string, to: string): string | null {
+  if (from === to) return null; // No-op transitions are always fine
+  const validTargets = VALID_STATUS_TRANSITIONS[from];
+  if (!validTargets) {
+    return `Unknown current status: ${from}`;
+  }
+  if (!validTargets.includes(to)) {
+    return `Invalid transition: ${from} → ${to}. Allowed: ${validTargets.join(', ')}`;
+  }
+  return null;
+}
+
 // Task validation schemas
 export const CreateTaskSchema = z.object({
   title: z.string().min(1, 'Title is required').max(500, 'Title must be 500 characters or less'),
-  description: z.string().max(10000, 'Description must be 10000 characters or less').optional(),
+  description: z.string().max(10000, 'Description must be 10000 characters or less').optional().nullable(),
   status: TaskStatus.optional(),
-  priority: TaskPriority.optional(),
   assigned_agent_id: z.string().uuid().optional(),
+  assigned_agent_name: z.string().optional(),
   created_by_agent_id: z.string().uuid().optional(),
+  created_by_agent_name: z.string().optional(),
   business_id: z.string().optional(),
   workspace_id: z.string().optional(),
-  due_date: z.string().optional().nullable(),
+  workspaceId: z.string().optional(),
 });
 
 export const UpdateTaskSchema = z.object({
   title: z.string().min(1).max(500).optional(),
-  description: z.string().max(10000).optional(),
+  description: z.string().max(10000).optional().nullable(),
   status: TaskStatus.optional(),
-  priority: TaskPriority.optional(),
   assigned_agent_id: z.string().uuid().optional().nullable(),
-  due_date: z.string().optional().nullable(),
   updated_by_agent_id: z.string().uuid().optional(),
 });
 

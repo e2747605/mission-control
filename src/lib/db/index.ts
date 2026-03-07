@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
+import { NextResponse } from 'next/server';
 import { schema } from './schema';
 import { runMigrations } from './migrations';
 
@@ -16,12 +17,16 @@ export function getDb(): Database.Database {
     db.pragma('journal_mode = WAL');
     db.pragma('foreign_keys = ON');
 
-    // Initialize base schema (creates tables if they don't exist)
-    db.exec(schema);
-
-    // Run migrations for schema updates
-    // This handles both new and existing databases
-    runMigrations(db);
+    if (isNewDb) {
+      // Brand new databases can be created directly from the latest schema.
+      db.exec(schema);
+      runMigrations(db);
+    } else {
+      // Existing databases must migrate first, otherwise the latest schema may
+      // reference indexes/columns that are not present yet.
+      runMigrations(db);
+      db.exec(schema);
+    }
     
     if (isNewDb) {
       console.log('[DB] New database created at:', DB_PATH);
@@ -56,6 +61,27 @@ export function run(sql: string, params: unknown[] = []): Database.RunResult {
 export function transaction<T>(fn: () => T): T {
   const db = getDb();
   return db.transaction(fn)();
+}
+
+/**
+ * Standard API error response format.
+ * Use this in all API routes for consistent error responses.
+ */
+export function apiError(
+  message: string,
+  status: number,
+  code?: string,
+  details?: unknown
+) {
+  return NextResponse.json(
+    {
+      error: message,
+      code: code || `ERR_${status}`,
+      ...(details !== undefined && { details }),
+      timestamp: new Date().toISOString(),
+    },
+    { status }
+  );
 }
 
 // Export migration utilities for CLI use

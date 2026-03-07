@@ -18,7 +18,7 @@ export function useSSE() {
   const {
     updateTask,
     addTask,
-    setIsOnline,
+    removeTask,
     selectedTask,
     setSelectedTask,
   } = useMissionControl();
@@ -30,9 +30,10 @@ export function useSSE() {
 
   useEffect(() => {
     let isConnecting = false;
+    let mounted = true;
 
     const connect = () => {
-      if (isConnecting || eventSourceRef.current?.readyState === EventSource.OPEN) {
+      if (!mounted || isConnecting || eventSourceRef.current?.readyState === EventSource.OPEN) {
         return;
       }
 
@@ -44,11 +45,11 @@ export function useSSE() {
 
       eventSource.onopen = () => {
         debug.sse('Connected');
-        setIsOnline(true);
         isConnecting = false;
         // Clear any pending reconnect
         if (reconnectTimeoutRef.current) {
           clearTimeout(reconnectTimeoutRef.current);
+          reconnectTimeoutRef.current = undefined;
         }
       };
 
@@ -104,6 +105,12 @@ export function useSSE() {
               debug.sse('Agent completed', sseEvent.payload);
               break;
 
+            case 'task_deleted':
+              const deletedTaskId = (sseEvent.payload as { id: string }).id;
+              debug.sse('Removing deleted task from store', { id: deletedTaskId });
+              removeTask(deletedTaskId);
+              break;
+
             default:
               debug.sse('Unknown event type', sseEvent);
           }
@@ -114,12 +121,19 @@ export function useSSE() {
 
       eventSource.onerror = (error) => {
         debug.sse('Connection error', error);
-        setIsOnline(false);
         isConnecting = false;
 
         // Close the connection
         eventSource.close();
         eventSourceRef.current = null;
+
+        // Don't reconnect if unmounted
+        if (!mounted) return;
+
+        // Clear any existing reconnect timeout before creating a new one
+        if (reconnectTimeoutRef.current) {
+          clearTimeout(reconnectTimeoutRef.current);
+        }
 
         // Attempt reconnection after 5 seconds
         reconnectTimeoutRef.current = setTimeout(() => {
@@ -134,16 +148,18 @@ export function useSSE() {
 
     // Cleanup on unmount
     return () => {
+      mounted = false;
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = undefined;
+      }
       if (eventSourceRef.current) {
         debug.sse('Disconnecting...');
         eventSourceRef.current.close();
         eventSourceRef.current = null;
       }
-      if (reconnectTimeoutRef.current) {
-        clearTimeout(reconnectTimeoutRef.current);
-      }
     };
   // selectedTask removed from deps to prevent re-connection loop
   // We use selectedTaskIdRef to check the current selected task ID without triggering re-renders
-  }, [addTask, updateTask, setIsOnline, setSelectedTask]);
+  }, [addTask, removeTask, updateTask, setSelectedTask]);
 }

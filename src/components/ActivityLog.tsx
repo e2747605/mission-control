@@ -7,6 +7,7 @@
 
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { formatDistanceToNow } from 'date-fns';
+import { formatDateTime24 } from '@/lib/time';
 import type { TaskActivity } from '@/lib/types';
 
 interface ActivityLogProps {
@@ -75,23 +76,83 @@ export function ActivityLog({ taskId }: ActivityLogProps) {
   const getActivityIcon = (type: string) => {
     switch (type) {
       case 'spawned':
-        return '🚀';
+        return '↗';
       case 'updated':
-        return '✏️';
+        return '•';
       case 'completed':
-        return '✅';
+        return '✓';
       case 'file_created':
-        return '📄';
+        return '□';
       case 'status_changed':
-        return '🔄';
+        return '↺';
       default:
-        return '📝';
+        return '•';
+    }
+  };
+
+  const classifyStep = (activity: TaskActivity) => {
+    const metadata = typeof activity.metadata === 'string' ? activity.metadata : '';
+    const message = activity.message.toLowerCase();
+
+    if (metadata.includes('"step":"created"') || message.includes('task created')) {
+      return { label: 'Created', tone: 'text-slate-700 bg-slate-100' };
+    }
+    if (metadata.includes('"step":"dispatch"') || message.includes('dispatched')) {
+      return { label: 'Dispatch', tone: 'text-blue-700 bg-blue-100' };
+    }
+    if (metadata.includes('"step":"handoff"') || message.includes('handoff')) {
+      return { label: 'Handoff', tone: 'text-amber-700 bg-amber-100' };
+    }
+    if (metadata.includes('"step":"review"') || message.includes('moved to review')) {
+      return { label: 'Review', tone: 'text-violet-700 bg-violet-100' };
+    }
+    if (metadata.includes('"step":"assigned"') || message.includes('assigned to')) {
+      return { label: 'Assigned', tone: 'text-cyan-700 bg-cyan-100' };
+    }
+    if (activity.activity_type === 'completed') {
+      return { label: 'Completed', tone: 'text-emerald-700 bg-emerald-100' };
+    }
+    return { label: 'Update', tone: 'text-mc-text-secondary bg-mc-bg-tertiary' };
+  };
+
+  const getMetadataSummary = (metadata: TaskActivity['metadata']) => {
+    if (!metadata) return null;
+
+    try {
+      const parsed =
+        typeof metadata === 'string'
+          ? JSON.parse(metadata)
+          : typeof metadata === 'object'
+            ? metadata
+            : null;
+
+      if (!parsed || typeof parsed !== 'object') return null;
+
+      const summaryParts = [parsed.from_status, parsed.to_status, parsed.target_status]
+        .filter((value) => typeof value === 'string' && value.length > 0)
+        .map((value) => String(value).replaceAll('_', ' '));
+
+      if (typeof parsed.step === 'string' && ['created', 'assigned', 'dispatch', 'handoff', 'review'].includes(parsed.step)) {
+        return null;
+      }
+
+      if (summaryParts.length > 0) {
+        return summaryParts.join(' -> ');
+      }
+
+      if (typeof parsed.source === 'string' && parsed.source.length > 0) {
+        return parsed.source;
+      }
+
+      return null;
+    } catch {
+      return null;
     }
   };
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-8">
+      <div className="flex items-center justify-center rounded-[16px] border border-mc-border bg-mc-bg px-4 py-8">
         <div className="text-mc-text-secondary">Loading activities...</div>
       </div>
     );
@@ -99,57 +160,60 @@ export function ActivityLog({ taskId }: ActivityLogProps) {
 
   if (activities.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-8 text-mc-text-secondary">
-        <div className="text-4xl mb-2">📝</div>
-        <p>No activity yet</p>
+      <div className="rounded-[16px] border border-dashed border-mc-border bg-mc-bg px-4 py-8 text-center text-sm text-mc-text-secondary">
+        No activity yet
       </div>
     );
   }
 
   return (
-    <div className="space-y-3">
+    <div className="overflow-hidden rounded-[16px] border border-mc-border bg-white">
       {activities.map((activity) => (
-        <div
-          key={activity.id}
-          className="flex gap-3 p-3 bg-mc-bg rounded-lg border border-mc-border"
-        >
-          {/* Icon */}
-          <div className="text-2xl flex-shrink-0">
-            {getActivityIcon(activity.activity_type)}
-          </div>
-
-          {/* Content */}
-          <div className="flex-1 min-w-0">
-            {/* Agent info */}
-            {activity.agent && (
-              <div className="flex items-center gap-2 mb-1">
-                <span className="text-sm">{activity.agent.avatar_emoji}</span>
-                <span className="text-sm font-medium text-mc-text">
-                  {activity.agent.name}
-                </span>
+        (() => {
+          const step = classifyStep(activity);
+          const metadataSummary = getMetadataSummary(activity.metadata);
+          return (
+            <div
+              key={activity.id}
+              className="grid grid-cols-[18px_1fr_auto] items-start gap-3 border-b border-mc-divider px-4 py-3 last:border-b-0"
+            >
+              <div className="pt-0.5 text-[12px] text-mc-text-secondary">
+                {getActivityIcon(activity.activity_type)}
               </div>
-            )}
 
-            {/* Message */}
-            <p className="text-sm text-mc-text break-words">
-              {activity.message}
-            </p>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`rounded-full px-1.5 py-0.5 text-[9px] ${step.tone}`}>
+                    {step.label}
+                  </span>
+                  {activity.agent && (
+                    <span className="truncate text-[11px] text-mc-text-secondary">
+                      {activity.agent.name}
+                    </span>
+                  )}
+                </div>
 
-            {/* Metadata */}
-            {activity.metadata && (
-              <div className="mt-2 p-2 bg-mc-bg-tertiary rounded text-xs text-mc-text-secondary font-mono">
-                {typeof activity.metadata === 'string' 
-                  ? activity.metadata 
-                  : JSON.stringify(JSON.parse(activity.metadata), null, 2)}
+                <p className="mt-1 text-[13px] text-mc-text break-words">
+                  {activity.message}
+                </p>
+
+                {metadataSummary && (
+                  <p className="mt-1 text-[11px] text-mc-text-secondary">
+                    {metadataSummary}
+                  </p>
+                )}
+
+                <div className="mt-1 text-[10px] text-mc-text-secondary">
+                  {formatDistanceToNow(new Date(activity.created_at), { addSuffix: true })}
+                </div>
               </div>
-            )}
 
-            {/* Timestamp */}
-            <div className="text-xs text-mc-text-secondary mt-2">
-              {formatDistanceToNow(new Date(activity.created_at), { addSuffix: true })}
+              <span className="whitespace-nowrap pt-0.5 text-[10px] text-mc-text-secondary">
+                {formatDateTime24(activity.created_at)}
+              </span>
             </div>
-          </div>
-        </div>
+          );
+        })()
       ))}
     </div>
   );

@@ -11,13 +11,28 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { chromium } from 'playwright';
 import { queryOne, queryAll, run } from '@/lib/db';
 import { v4 as uuidv4 } from 'uuid';
 import { existsSync, mkdirSync, readFileSync } from 'fs';
 import path from 'path';
-import * as csstree from 'css-tree';
 import type { Task, TaskDeliverable } from '@/lib/types';
+
+// Lazy-load optional heavy dependencies
+async function getPlaywright() {
+  try {
+    return await import('playwright');
+  } catch {
+    throw new Error('playwright is not installed. Install it with: npm install playwright');
+  }
+}
+
+async function getCssTree() {
+  try {
+    return await import('css-tree');
+  } catch {
+    return null;
+  }
+}
 
 interface CssValidationError {
   message: string;
@@ -105,6 +120,7 @@ export async function POST(
     }
 
     // Launch browser
+    const { chromium } = await getPlaywright();
     const browser = await chromium.launch({ headless: true });
     const results: TestResult[] = [];
 
@@ -228,7 +244,10 @@ export async function POST(
 /**
  * Validate CSS syntax using css-tree
  */
-function validateCss(css: string): CssValidationError[] {
+async function validateCss(css: string): Promise<CssValidationError[]> {
+  const csstree = await getCssTree();
+  if (!csstree) return []; // Skip CSS validation if css-tree not installed
+
   const errors: CssValidationError[] = [];
 
   try {
@@ -236,9 +255,7 @@ function validateCss(css: string): CssValidationError[] {
       parseAtrulePrelude: false,
       parseRulePrelude: false,
       parseValue: false,
-      onParseError: (error) => {
-        // SyntaxParseError has offset, rawMessage, formattedMessage
-        // We can calculate line/column from offset if needed
+      onParseError: (error: { rawMessage?: string; message: string }) => {
         errors.push({
           message: error.rawMessage || error.message
         });
@@ -256,7 +273,7 @@ function validateCss(css: string): CssValidationError[] {
 /**
  * Extract and validate inline CSS from HTML content
  */
-function extractAndValidateCss(htmlContent: string): CssValidationError[] {
+async function extractAndValidateCss(htmlContent: string): Promise<CssValidationError[]> {
   const errors: CssValidationError[] = [];
 
   // Extract <style> tag contents
@@ -265,7 +282,7 @@ function extractAndValidateCss(htmlContent: string): CssValidationError[] {
 
   while ((match = styleRegex.exec(htmlContent)) !== null) {
     const cssContent = match[1];
-    const cssErrors = validateCss(cssContent);
+    const cssErrors = await validateCss(cssContent);
     errors.push(...cssErrors);
   }
 
@@ -283,7 +300,8 @@ function isHttpUrl(url: string): boolean {
  * Test a single deliverable
  */
 async function testDeliverable(
-  browser: Awaited<ReturnType<typeof chromium.launch>>,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  browser: any,
   deliverable: TaskDeliverable,
   taskId: string
 ): Promise<TestResult> {
@@ -344,7 +362,7 @@ async function testDeliverable(
 
       // Validate CSS in file before browser test
       const htmlContent = readFileSync(testPath, 'utf-8');
-      cssErrors = extractAndValidateCss(htmlContent);
+      cssErrors = await extractAndValidateCss(htmlContent);
     }
 
     // For URL deliverables, determine test approach
@@ -384,7 +402,7 @@ async function testDeliverable(
     const page = await context.newPage();
 
     // Capture console messages
-    page.on('console', msg => {
+    page.on('console', (msg: { type: () => string; text: () => string }) => {
       if (msg.type() === 'error') {
         consoleErrors.push(msg.text());
       } else if (msg.type() === 'warning') {
@@ -393,12 +411,12 @@ async function testDeliverable(
     });
 
     // Capture page errors
-    page.on('pageerror', error => {
+    page.on('pageerror', (error: { message: string }) => {
       consoleErrors.push(`Page error: ${error.message}`);
     });
 
     // Capture failed resource requests
-    page.on('requestfailed', request => {
+    page.on('requestfailed', (request: { url: () => string; failure: () => { errorText?: string } | null; resourceType: () => string }) => {
       const url = request.url();
       const failure = request.failure();
       const resourceType = request.resourceType();

@@ -1,5 +1,9 @@
 /** @type {import('next').NextConfig} */
+const distDir =
+  process.env.NEXT_DIST_DIR || (process.env.NODE_ENV === 'production' ? '.next' : '.next-dev');
+
 const nextConfig = {
+  distDir,
   experimental: {
     serverComponentsExternalPackages: ['better-sqlite3'],
   },

@@ -13,8 +13,6 @@
 
 import { getMissionControlUrl } from './config';
 
-const MISSION_CONTROL_URL = getMissionControlUrl();
-
 export interface LogActivityParams {
   taskId: string;
   activityType: 'spawned' | 'updated' | 'completed' | 'file_created' | 'status_changed';
@@ -43,7 +41,7 @@ export interface RegisterSubAgentParams {
  */
 export async function logActivity(params: LogActivityParams): Promise<void> {
   try {
-    const response = await fetch(`${MISSION_CONTROL_URL}/api/tasks/${params.taskId}/activities`, {
+    const response = await fetch(`${getMissionControlUrl()}/api/tasks/${params.taskId}/activities`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -71,7 +69,7 @@ export async function logActivity(params: LogActivityParams): Promise<void> {
  */
 export async function logDeliverable(params: LogDeliverableParams): Promise<void> {
   try {
-    const response = await fetch(`${MISSION_CONTROL_URL}/api/tasks/${params.taskId}/deliverables`, {
+    const response = await fetch(`${getMissionControlUrl()}/api/tasks/${params.taskId}/deliverables`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -99,7 +97,7 @@ export async function logDeliverable(params: LogDeliverableParams): Promise<void
  */
 export async function registerSubAgentSession(params: RegisterSubAgentParams): Promise<void> {
   try {
-    const response = await fetch(`${MISSION_CONTROL_URL}/api/tasks/${params.taskId}/subagent`, {
+    const response = await fetch(`${getMissionControlUrl()}/api/tasks/${params.taskId}/subagent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -125,7 +123,7 @@ export async function registerSubAgentSession(params: RegisterSubAgentParams): P
  */
 export async function completeSubAgentSession(sessionId: string, summary?: string): Promise<void> {
   try {
-    const response = await fetch(`${MISSION_CONTROL_URL}/api/openclaw/sessions/${sessionId}`, {
+    const response = await fetch(`${getMissionControlUrl()}/api/openclaw/sessions/${sessionId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -150,7 +148,7 @@ export async function completeSubAgentSession(sessionId: string, summary?: strin
  */
 export async function getDeliverables(taskId: string): Promise<any[]> {
   try {
-    const response = await fetch(`${MISSION_CONTROL_URL}/api/tasks/${taskId}/deliverables`);
+    const response = await fetch(`${getMissionControlUrl()}/api/tasks/${taskId}/deliverables`);
     if (!response.ok) {
       throw new Error(`Failed to fetch deliverables: ${response.statusText}`);
     }
@@ -179,7 +177,7 @@ export async function onSubAgentSpawned(params: {
   agentName: string;
   description?: string;
 }): Promise<void> {
-  await Promise.all([
+  await Promise.allSettled([
     logActivity({
       taskId: params.taskId,
       activityType: 'spawned',
@@ -228,7 +226,7 @@ export async function onSubAgentCompleted(params: {
     }
   }
 
-  await Promise.all(promises);
+  await Promise.allSettled(promises);
 }
 
 /**

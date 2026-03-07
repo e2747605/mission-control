@@ -4,11 +4,10 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { getDb } from '@/lib/db';
+import { queryAll, queryOne, run } from '@/lib/db';
 import { broadcast } from '@/lib/events';
 import { CreateDeliverableSchema } from '@/lib/validation';
 import { existsSync } from 'fs';
-import path from 'path';
 import type { TaskDeliverable } from '@/lib/types';
 
 /**
@@ -21,14 +20,11 @@ export async function GET(
 ) {
   try {
     const taskId = params.id;
-    const db = getDb();
 
-    const deliverables = db.prepare(`
-      SELECT *
-      FROM task_deliverables
-      WHERE task_id = ?
-      ORDER BY created_at DESC
-    `).all(taskId) as TaskDeliverable[];
+    const deliverables = queryAll<TaskDeliverable>(
+      `SELECT * FROM task_deliverables WHERE task_id = ? ORDER BY created_at DESC`,
+      [taskId]
+    );
 
     return NextResponse.json(deliverables);
   } catch (error) {
@@ -51,7 +47,7 @@ export async function POST(
   try {
     const taskId = params.id;
     const body = await request.json();
-    
+
     // Validate input with Zod
     const validation = CreateDeliverableSchema.safeParse(body);
     if (!validation.success) {
@@ -61,42 +57,39 @@ export async function POST(
       );
     }
 
-    const { deliverable_type, title, path, description } = validation.data;
+    const { deliverable_type, title, path: filePath, description } = validation.data;
 
     // Validate file existence for file deliverables
     let fileExists = true;
-    let normalizedPath = path;
-    if (deliverable_type === 'file' && path) {
+    let normalizedPath = filePath;
+    if (deliverable_type === 'file' && filePath) {
       // Expand tilde
-      normalizedPath = path.replace(/^~/, process.env.HOME || '');
+      normalizedPath = filePath.replace(/^~/, process.env.HOME || '');
       fileExists = existsSync(normalizedPath);
       if (!fileExists) {
         console.warn(`[DELIVERABLE] Warning: File does not exist: ${normalizedPath}`);
       }
     }
 
-    const db = getDb();
     const id = crypto.randomUUID();
+    const now = new Date().toISOString();
 
     // Insert deliverable
-    db.prepare(`
-      INSERT INTO task_deliverables (id, task_id, deliverable_type, title, path, description)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(
-      id,
-      taskId,
-      deliverable_type,
-      title,
-      path || null,
-      description || null
+    run(
+      `INSERT INTO task_deliverables (id, task_id, deliverable_type, title, path, description, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [id, taskId, deliverable_type, title, filePath || null, description || null, now]
     );
 
     // Get the created deliverable
-    const deliverable = db.prepare(`
-      SELECT *
-      FROM task_deliverables
-      WHERE id = ?
-    `).get(id) as TaskDeliverable;
+    const deliverable = queryOne<TaskDeliverable>(
+      'SELECT * FROM task_deliverables WHERE id = ?',
+      [id]
+    );
+
+    if (!deliverable) {
+      return NextResponse.json({ error: 'Failed to create deliverable' }, { status: 500 });
+    }
 
     // Broadcast to SSE clients
     broadcast({

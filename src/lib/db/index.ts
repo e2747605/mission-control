@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
+import { NextResponse } from 'next/server';
 import { schema } from './schema';
 import { runMigrations } from './migrations';
 
@@ -60,6 +61,27 @@ export function run(sql: string, params: unknown[] = []): Database.RunResult {
 export function transaction<T>(fn: () => T): T {
   const db = getDb();
   return db.transaction(fn)();
+}
+
+/**
+ * Standard API error response format.
+ * Use this in all API routes for consistent error responses.
+ */
+export function apiError(
+  message: string,
+  status: number,
+  code?: string,
+  details?: unknown
+) {
+  return NextResponse.json(
+    {
+      error: message,
+      code: code || `ERR_${status}`,
+      ...(details !== undefined && { details }),
+      timestamp: new Date().toISOString(),
+    },
+    { status }
+  );
 }
 
 // Export migration utilities for CLI use

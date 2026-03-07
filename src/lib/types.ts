@@ -334,15 +334,19 @@ export type SSEEventType =
   | 'agent_spawned'
   | 'agent_completed';
 
-export interface SSEEvent {
-  type: SSEEventType;
-  payload: Task | TaskActivity | TaskDeliverable | {
-    taskId: string;
-    sessionId: string;
-    agentName?: string;
-    summary?: string;
-    deleted?: boolean;
-  } | {
-    id: string;  // For task_deleted events
-  };
+export interface AgentSessionPayload {
+  taskId: string;
+  sessionId: string;
+  agentName?: string;
+  summary?: string;
+  deleted?: boolean;
 }
+
+export type SSEEvent =
+  | { type: 'task_updated'; payload: Task }
+  | { type: 'task_created'; payload: Task }
+  | { type: 'task_deleted'; payload: { id: string } }
+  | { type: 'activity_logged'; payload: TaskActivity }
+  | { type: 'deliverable_added'; payload: TaskDeliverable }
+  | { type: 'agent_spawned'; payload: AgentSessionPayload }
+  | { type: 'agent_completed'; payload: AgentSessionPayload };

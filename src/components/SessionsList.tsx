@@ -189,6 +189,7 @@ export function SessionsList({ taskId }: SessionsListProps) {
                 onClick={() => handleMarkComplete(session.openclaw_session_id)}
                 className="mc-icon-button h-8 w-8 text-green-500"
                 title="Mark as complete"
+                aria-label="Mark as complete"
               >
                 <Check className="w-4 h-4" />
               </button>
@@ -197,6 +198,7 @@ export function SessionsList({ taskId }: SessionsListProps) {
               onClick={() => handleDelete(session.openclaw_session_id)}
               className="mc-icon-button h-8 w-8 text-red-500"
               title="Delete session"
+              aria-label="Delete session"
             >
               <Trash2 className="w-4 h-4" />
             </button>

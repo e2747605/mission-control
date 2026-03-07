@@ -125,6 +125,7 @@ export function AgentsSidebar({ workspaceId, defaultMinimized = true }: AgentsSi
             onClick={toggleMinimize}
             className="p-1 rounded-lg hover:bg-mc-bg-tertiary text-mc-text-secondary"
             aria-label={isMinimized ? 'Expand agents' : 'Minimize agents'}
+            aria-expanded={!isMinimized}
           >
             {isMinimized ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
           </button>

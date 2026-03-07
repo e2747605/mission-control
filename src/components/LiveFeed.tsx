@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo, memo } from 'react';
 import {
   CheckCircle2,
   ChevronRight,
@@ -32,7 +32,7 @@ export function LiveFeed({ defaultMinimized = true, fullWidth = false }: LiveFee
     setIsMinimized(fullWidth ? false : defaultMinimized);
   }, [defaultMinimized, fullWidth]);
 
-  const filteredEvents = events.filter((event) => {
+  const filteredEvents = useMemo(() => events.filter((event) => {
     if (filter === 'all') return true;
     if (filter === 'tasks') {
       return ['task_created', 'task_assigned', 'task_status_changed', 'task_completed'].includes(event.type);
@@ -41,12 +41,15 @@ export function LiveFeed({ defaultMinimized = true, fullWidth = false }: LiveFee
       return ['agent_joined', 'agent_status_changed', 'message_sent'].includes(event.type);
     }
     return true;
-  });
-  const todayEvents = filteredEvents.filter(
-    (event) => new Date(event.created_at).toDateString() === new Date().toDateString()
+  }), [events, filter]);
+  const todayStr = new Date().toDateString();
+  const todayEvents = useMemo(
+    () => filteredEvents.filter((event) => new Date(event.created_at).toDateString() === todayStr),
+    [filteredEvents, todayStr]
   );
-  const earlierEvents = filteredEvents.filter(
-    (event) => new Date(event.created_at).toDateString() !== new Date().toDateString()
+  const earlierEvents = useMemo(
+    () => filteredEvents.filter((event) => new Date(event.created_at).toDateString() !== todayStr),
+    [filteredEvents, todayStr]
   );
 
   return (
@@ -62,6 +65,7 @@ export function LiveFeed({ defaultMinimized = true, fullWidth = false }: LiveFee
               onClick={() => setIsMinimized((v) => !v)}
               className="mc-icon-button h-8 w-8"
               aria-label={isMinimized ? 'Expand feed' : 'Minimize feed'}
+              aria-expanded={!isMinimized}
             >
               {isMinimized ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
             </button>
@@ -123,7 +127,7 @@ function FeedSection({ label, events }: { label: string; events: Event[] }) {
   );
 }
 
-function EventItem({ event }: { event: Event }) {
+const EventItem = memo(function EventItem({ event }: { event: Event }) {
       const getEventIcon = (type: string) => {
     switch (type) {
       case 'task_created':
@@ -161,4 +165,4 @@ function EventItem({ event }: { event: Event }) {
       </div>
     </div>
   );
-}
+});

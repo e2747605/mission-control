@@ -280,6 +280,7 @@ export function DeliverablesList({ taskId }: DeliverablesListProps) {
                 onClick={() => handlePreview(deliverable)}
                 className="p-1 text-mc-accent-cyan hover:bg-mc-bg-tertiary rounded"
                 title="Preview in browser"
+                aria-label="Preview in browser"
               >
                 <Eye className="w-3.5 h-3.5" />
               </button>
@@ -289,6 +290,7 @@ export function DeliverablesList({ taskId }: DeliverablesListProps) {
                 onClick={() => handleOpen(deliverable)}
                 className="p-1 text-mc-accent hover:bg-mc-bg-tertiary rounded"
                 title={deliverable.deliverable_type === 'url' ? 'Open URL' : 'Reveal in Finder'}
+                aria-label={deliverable.deliverable_type === 'url' ? 'Open URL' : 'Reveal in Finder'}
               >
                 <ExternalLink className="w-3.5 h-3.5" />
               </button>

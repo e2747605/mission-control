@@ -20,6 +20,7 @@ if (isNaN(PLANNING_POLL_INTERVAL_MS) || PLANNING_POLL_INTERVAL_MS < 100) {
 // Helper to handle planning completion with proper error handling and rollback
 async function handlePlanningCompletion(taskId: string, parsed: any, messages: any[]) {
   const db = getDb();
+  const now = new Date().toISOString();
   let dispatchError: string | null = null;
   let firstAgentId: string | null = null;
 
@@ -46,7 +47,7 @@ async function handlePlanningCompletion(taskId: string, parsed: any, messages: a
     if (parsed.agents && parsed.agents.length > 0) {
       const insertAgent = db.prepare(`
         INSERT INTO agents (id, workspace_id, name, role, description, avatar_emoji, status, soul_md, created_at, updated_at)
-        VALUES (?, (SELECT workspace_id FROM tasks WHERE id = ?), ?, ?, ?, ?, 'standby', ?, datetime('now'), datetime('now'))
+        VALUES (?, (SELECT workspace_id FROM tasks WHERE id = ?), ?, ?, ?, ?, 'standby', ?, ?, ?)
       `);
 
       for (const agent of parsed.agents) {
@@ -60,7 +61,9 @@ async function handlePlanningCompletion(taskId: string, parsed: any, messages: a
           agent.role,
           agent.instructions || '',
           agent.avatar_emoji || '🤖',
-          agent.soul_md || ''
+          agent.soul_md || '',
+          now,
+          now
         );
       }
     }
@@ -97,23 +100,8 @@ async function handlePlanningCompletion(taskId: string, parsed: any, messages: a
     }
   }
 
-  // Check if task is already assigned (idempotency - prevents duplicate dispatches from multiple polls)
-  let skipDispatch = false;
-  if (firstAgentId) {
-    const currentTask = queryOne<{ assigned_agent_id?: string }>(
-      'SELECT assigned_agent_id FROM tasks WHERE id = ?',
-      [taskId]
-    );
-    if (currentTask?.assigned_agent_id) {
-      console.log('[Planning Poll] Task already assigned to', currentTask.assigned_agent_id, ', skipping dispatch');
-      firstAgentId = currentTask.assigned_agent_id;
-      dispatchError = null;
-      skipDispatch = true; // Skip the HTTP dispatch call, but still mark as complete
-    }
-  }
-
   // Trigger dispatch - use localhost since we're in the same process
-  if (firstAgentId && !skipDispatch) {
+  if (firstAgentId) {
     const dispatchUrl = `http://localhost:${process.env.PORT || 3000}/api/tasks/${taskId}/dispatch`;
     console.log(`[Planning Poll] Triggering dispatch: ${dispatchUrl}`);
 
@@ -138,27 +126,32 @@ async function handlePlanningCompletion(taskId: string, parsed: any, messages: a
   }
 
   // Final transaction: mark as complete or store error for retry
+  // Uses atomic conditional UPDATE to prevent race conditions from concurrent polls
   db.transaction(() => {
     if (dispatchError) {
       // Store the error but don't mark as complete - user can retry
       db.prepare(`
         UPDATE tasks
         SET planning_dispatch_error = ?,
-            updated_at = datetime('now')
+            updated_at = ?
         WHERE id = ?
-      `).run(dispatchError, taskId);
+      `).run(dispatchError, now, taskId);
     } else if (firstAgentId) {
-      // Success - mark complete and assign
-      db.prepare(`
+      // Atomic assign: only assign if not already assigned (prevents duplicate dispatch race)
+      const result = db.prepare(`
         UPDATE tasks
         SET planning_complete = 1,
             assigned_agent_id = ?,
             status = 'inbox',
             planning_dispatch_error = NULL,
-            updated_at = datetime('now')
-        WHERE id = ?
-      `).run(firstAgentId, taskId);
-      console.log(`[Planning Poll] Planning complete and dispatched to agent ${firstAgentId}`);
+            updated_at = ?
+        WHERE id = ? AND (assigned_agent_id IS NULL OR assigned_agent_id = ?)
+      `).run(firstAgentId, now, taskId, firstAgentId);
+      if (result.changes > 0) {
+        console.log(`[Planning Poll] Planning complete and dispatched to agent ${firstAgentId}`);
+      } else {
+        console.log(`[Planning Poll] Task already assigned by another poll, skipping`);
+      }
     } else {
       // No agent to dispatch to, but planning is complete
       db.prepare(`
@@ -166,9 +159,9 @@ async function handlePlanningCompletion(taskId: string, parsed: any, messages: a
         SET planning_complete = 1,
             status = 'inbox',
             planning_dispatch_error = NULL,
-            updated_at = datetime('now')
-        WHERE id = ?
-      `).run(taskId);
+            updated_at = ?
+        WHERE id = ? AND planning_complete = 0
+      `).run(now, taskId);
     }
   })();
 

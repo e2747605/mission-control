@@ -3,8 +3,9 @@ import { v4 as uuidv4 } from 'uuid';
 import { queryOne, run, queryAll, transaction } from '@/lib/db';
 import { broadcast } from '@/lib/events';
 import { getMissionControlUrl } from '@/lib/config';
+import { fetchWithRetry } from '@/lib/fetch-retry';
 import { taskHasConcreteDeliverables } from '@/lib/task-workflow';
-import { UpdateTaskSchema } from '@/lib/validation';
+import { UpdateTaskSchema, validateStatusTransition } from '@/lib/validation';
 import type { Task, UpdateTaskRequest, Agent } from '@/lib/types';
 
 // GET /api/tasks/[id] - Get a single task
@@ -63,6 +64,17 @@ export async function PATCH(
     const updates: string[] = [];
     const values: unknown[] = [];
     const now = new Date().toISOString();
+
+    // Validate status transition
+    if (validatedData.status !== undefined && validatedData.status !== existing.status) {
+      const transitionError = validateStatusTransition(existing.status, validatedData.status);
+      if (transitionError) {
+        return NextResponse.json(
+          { error: transitionError },
+          { status: 409 }
+        );
+      }
+    }
 
     // Workflow enforcement:
     // - Tasks can only move to done from review.
@@ -197,8 +209,16 @@ export async function PATCH(
     updates.push('updated_at = ?');
     values.push(now);
     values.push(id);
+    values.push(existing.updated_at);
 
-    run(`UPDATE tasks SET ${updates.join(', ')} WHERE id = ?`, values);
+    // Optimistic locking: only update if the row hasn't been modified since we read it
+    const result = run(`UPDATE tasks SET ${updates.join(', ')} WHERE id = ? AND updated_at = ?`, values);
+    if (result.changes === 0) {
+      return NextResponse.json(
+        { error: 'Conflict: task was modified by another request. Please retry.' },
+        { status: 409 }
+      );
+    }
 
     // Fetch updated task with all joined fields
     const task = queryOne<Task>(
@@ -225,12 +245,11 @@ export async function PATCH(
     // Trigger auto-dispatch if needed
     if (shouldDispatch) {
       // Call dispatch endpoint asynchronously (don't wait for response)
-      const missionControlUrl = getMissionControlUrl();
-      fetch(`${missionControlUrl}/api/tasks/${id}/dispatch`, {
+      const url = `${getMissionControlUrl()}/api/tasks/${id}/dispatch`;
+      fetchWithRetry(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' }
-      }).catch(err => {
-        console.error('Auto-dispatch failed:', err);
+        headers: { 'Content-Type': 'application/json' },
+        label: `auto-dispatch(${id})`,
       });
     }
 

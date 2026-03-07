@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo, memo } from 'react';
 import { ChevronDown, ChevronRight, CornerDownRight, GitBranch, GripVertical } from 'lucide-react';
 import { useMissionControl } from '@/lib/store';
 import { triggerAutoDispatch, shouldTriggerAutoDispatch } from '@/lib/auto-dispatch';
@@ -159,13 +159,25 @@ export function MissionQueue({
   const [draggedTask, setDraggedTask] = useState<Task | null>(null);
   const [collapsedWorkflowTaskIds, setCollapsedWorkflowTaskIds] = useState<string[]>([]);
 
-  const visibleTasks = tasks.filter((task) => showArchivedDone || task.status !== 'archived');
-  const taskMap = new Map(visibleTasks.map((task) => [task.id, task]));
-  const childrenByParent = buildChildrenByParent(visibleTasks);
-  const collapsedWorkflowTaskIdSet = new Set(collapsedWorkflowTaskIds);
-  const listRows = buildHierarchicalRows(visibleTasks, childrenByParent, collapsedWorkflowTaskIdSet);
-  const getTasksByStatus = (status: TaskStatus) => sortColumnTasks(tasks.filter((task) => task.status === status));
-  const boardColumns = showArchivedDone ? [...COLUMNS, ARCHIVED_COLUMN] : COLUMNS;
+  const visibleTasks = useMemo(
+    () => tasks.filter((task) => showArchivedDone || task.status !== 'archived'),
+    [tasks, showArchivedDone]
+  );
+  const taskMap = useMemo(() => new Map(visibleTasks.map((task) => [task.id, task])), [visibleTasks]);
+  const childrenByParent = useMemo(() => buildChildrenByParent(visibleTasks), [visibleTasks]);
+  const collapsedWorkflowTaskIdSet = useMemo(() => new Set(collapsedWorkflowTaskIds), [collapsedWorkflowTaskIds]);
+  const listRows = useMemo(
+    () => buildHierarchicalRows(visibleTasks, childrenByParent, collapsedWorkflowTaskIdSet),
+    [visibleTasks, childrenByParent, collapsedWorkflowTaskIdSet]
+  );
+  const getTasksByStatus = useMemo(
+    () => (status: TaskStatus) => sortColumnTasks(tasks.filter((task) => task.status === status)),
+    [tasks]
+  );
+  const boardColumns = useMemo(
+    () => (showArchivedDone ? [...COLUMNS, ARCHIVED_COLUMN] : COLUMNS),
+    [showArchivedDone]
+  );
 
   useEffect(() => {
     if (createTaskSignal > 0) {
@@ -338,6 +350,7 @@ export function MissionQueue({
                           }}
                           className="inline-flex h-6 w-6 items-center justify-center rounded-[10px] text-mc-text-secondary hover:bg-mc-bg-tertiary hover:text-mc-text"
                           aria-label={isCollapsed ? `Expand workflow ${task.title}` : `Collapse workflow ${task.title}`}
+                          aria-expanded={!isCollapsed}
                         >
                           {isCollapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                         </button>
@@ -401,7 +414,7 @@ interface TaskCardProps {
   isDragging: boolean;
 }
 
-function TaskCard({ task, parentTask, workflowChildren, onDragStart, onClick, isDragging }: TaskCardProps) {
+const TaskCard = memo(function TaskCard({ task, parentTask, workflowChildren, onDragStart, onClick, isDragging }: TaskCardProps) {
   const isPlanning = task.status === 'planning';
   const workflowSummary = summarizeWorkflowChildren(workflowChildren);
   const columnConfig = getColumnConfig(task.status);
@@ -477,4 +490,4 @@ function TaskCard({ task, parentTask, workflowChildren, onDragStart, onClick, is
       </div>
     </article>
   );
-}
+});

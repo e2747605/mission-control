@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { queryAll, queryOne, run } from '@/lib/db';
 import { broadcast } from '@/lib/events';
 import { getMissionControlUrl } from '@/lib/config';
+import { fetchWithRetry } from '@/lib/fetch-retry';
 import { CreateTaskSchema } from '@/lib/validation';
 import type { Task, CreateTaskRequest, Agent } from '@/lib/types';
 
@@ -67,13 +68,13 @@ function getDefaultMasterAgentId(workspaceId: string): string | null {
 
 function inferAssignedAgentId(title: string, description: string | null | undefined, workspaceId: string): string | null {
   const haystack = `${title}\n${description || ''}`.toLowerCase();
-  const specialists = queryAll<Pick<Agent, 'id' | 'name' | 'role' | 'is_master'>>(
-    `SELECT id, name, role, is_master
+  const specialists = queryAll<Pick<Agent, 'id' | 'name' | 'role'>>(
+    `SELECT id, name, role
      FROM agents
-     WHERE workspace_id = ?
+     WHERE workspace_id = ? AND is_master = 0
      ORDER BY name ASC`,
     [workspaceId]
-  ).filter((agent) => !agent.is_master);
+  );
 
   const keywordGroups: Array<{ agentNames: string[]; keywords: string[] }> = [
     {
@@ -170,22 +171,20 @@ function shouldRouteToComplexWorkflow(title: string, description: string | null 
 }
 
 function queueAutoDispatch(taskId: string): void {
-  const missionControlUrl = getMissionControlUrl();
-  fetch(`${missionControlUrl}/api/tasks/${taskId}/dispatch`, {
+  const url = `${getMissionControlUrl()}/api/tasks/${taskId}/dispatch`;
+  fetchWithRetry(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-  }).catch((err) => {
-    console.error('Auto-dispatch failed:', err);
+    label: `auto-dispatch(${taskId})`,
   });
 }
 
 function queueComplexTaskOrchestration(taskId: string): void {
-  const missionControlUrl = getMissionControlUrl();
-  fetch(`${missionControlUrl}/api/tasks/${taskId}/orchestrate`, {
+  const url = `${getMissionControlUrl()}/api/tasks/${taskId}/orchestrate`;
+  fetchWithRetry(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-  }).catch((err) => {
-    console.error('Complex task orchestration failed to start:', err);
+    label: `orchestrate(${taskId})`,
   });
 }
 

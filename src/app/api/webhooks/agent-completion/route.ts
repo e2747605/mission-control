@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuidv4 } from 'uuid';
-import { createHmac } from 'crypto';
+import { createHmac, timingSafeEqual } from 'crypto';
 import { queryOne, queryAll, run } from '@/lib/db';
 import type { Task, Agent, OpenClawSession } from '@/lib/types';
 
@@ -37,7 +37,6 @@ function verifyWebhookSignature(signature: string, rawBody: string): boolean {
     return false;
   }
 
-  const { timingSafeEqual } = require('crypto');
   return timingSafeEqual(sigBuffer, expectedBuffer);
 }
 
@@ -93,13 +92,11 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Task not found' }, { status: 404 });
       }
 
-      // Only move to review if not already in review or done
-      if (task.status !== 'review' && task.status !== 'done') {
-        run(
-          'UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?',
-          ['review', now, task.id]
-        );
-      }
+      // Atomic status update: only move to review if not already in review or done
+      run(
+        "UPDATE tasks SET status = 'review', updated_at = ? WHERE id = ? AND status NOT IN ('review', 'done')",
+        [now, task.id]
+      );
 
       // Log completion
       run(
@@ -208,13 +205,11 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // Only move to review if not already in review or done
-      if (task.status !== 'review' && task.status !== 'done') {
-        run(
-          'UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?',
-          ['review', now, task.id]
-        );
-      }
+      // Atomic status update: only move to review if not already in review or done
+      run(
+        "UPDATE tasks SET status = 'review', updated_at = ? WHERE id = ? AND status NOT IN ('review', 'done')",
+        [now, task.id]
+      );
 
       // Log completion with summary
       run(
